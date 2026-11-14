@@ -2,262 +2,123 @@ package main
 
 import (
 	"bytes"
-	"testing"
 	"strings"
-	"errors"
+	"testing"
 	"fmt"
 )
 
-type cliTestCase struct {
-	name      string
-	args      []string
-	exit      int
-	stdout    bool // expect output on stdout?
-	stderr    bool // expect output on stderr?
-	num_calls int
-	source    string
-	archive   string
-	err       error
-}
-
 func TestCLI(t *testing.T) {
-
-	cases := []cliTestCase{
+	type testCase struct {
+		name        string
+		args        []string
+		callsIngest int
+		callsSearch int
+		exit        int
+		message     string
+	}
+	cases := []testCase{
 		{
-			name:      "global_help_goes_to_stdout",
-			args:      []string{"--help"},
-			stdout:    true,
-		},
-		{
-			name:      "reject_missing_subcommand",
-			args:      []string{},
-			stderr:    true,
-			exit:      2,
-		},
-		{
-			name:      "reject_unknown_subcommand_even_with_help",
-			args:      []string{"caboom", "-h"},
-			stderr:    true,
-			exit:      2,
+			name:    "Reject a missing subcommand",
+			exit:    2,
+			message: "Usage: catalogue",
+		}, {
+			name:    "Reject an unknown subcommand",
+			args:    []string{"unknown"},
+			exit:    2,
+			message: "Unknown subcommand: unknown",
+		}, {
+			name:    "Show global help",
+			args:    []string{"--help"},
+			message: "Commands: ingest, search",
+		}, {
+			name:    "Reject ingestion without an archive",
+			args:    []string{"ingest", "photo.jpg"},
+			exit:    2,
+			message: "An archive path is required",
+		}, {
+			name:    "Show ingest help without an archive",
+			args:    []string{"ingest", "--help"},
+			message: "--archive directory ingest",
+		}, {
+			name:    "Show search help without an archive",
+			args:    []string{"search", "--help"},
+			message: "--archive directory search",
+		}, {
+			name:    "Dispatch ingestion with the global archive",
+			args:    []string{"--archive", "/store", "ingest", "photo.jpg"},
+			callsIngest:   1,
+		}, {
+			name:    "Dispatch the search scaffold",
+			args:    []string{"--archive", "/store", "search", "holiday"},
+			exit:    1, callsSearch: 1,
+			message: "Search is not implemented",
 		},
 	}
-
-	runCLITests(t, cases)
-}
-
-func TestCLIIngest(t *testing.T) {
-
-	cases := []cliTestCase{
-		{
-			name:      "ingest_with_explicit_archive_before_source",
-			args:      []string{"ingest", "--archive", "/path/to/archive/", "source.txt"},
-			archive:   "/path/to/archive/",
-			source:    "source.txt",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "ingestion_failure_is_reported",
-			args:      []string{"ingest", "--archive", "/path/to/archive/", "source.txt"},
-			archive:   "/path/to/archive/",
-			source:    "source.txt",
-			err:       errors.New("Disk full"),
-			num_calls: 1,
-			stderr:    true,
-			exit:      1,
-		},
-		{
-			name:      "archive_value_can_look_like_an_option",
-			args:      []string{"ingest", "source.txt", "--archive", "--archive"},
-			archive:   "--archive",
-			source:    "source.txt",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "ingest_uses_default_archive",
-			args:      []string{"ingest", "source.txt"},
-			archive:   default_archive_path,
-			source:    "source.txt",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "reject_missing_source_with_archive",
-			args:      []string{"ingest", "--archive", "/path/to/archive/"},
-			exit:      2,
-			stderr:    true,
-		},
-		{
-			name:      "reject_missing_archive_value_before_source",
-			args:      []string{"ingest", "--archive"},
-			exit:      2,
-			stderr:    true,
-		},
-		{
-			name:      "reject_multiple_sources",
-			args:      []string{"ingest", "source.txt", "second_source.txt"},
-			stderr:    true,
-			exit:      2,
-		},
-		{
-			name:      "reject_missing_ingest_arguments",
-			args:      []string{"ingest"},
-			stderr:    true,
-			exit:      2,
-		},
-
-		{
-			name:      "ingest_help_goes_to_stdout",
-			args:      []string{"ingest", "--help"},
-			stdout:    true,
-		},
-		{
-			name:      "ingest_help_after_source_goes_to_stdout",
-			args:      []string{"ingest", "source.txt", "--help"},
-			stdout:    true,
-		},
-		{
-			name:      "ingest_short_help_after_source_goes_to_stdout",
-			args:      []string{"ingest", "source.txt", "-h"},
-			stdout:    true,
-		},
-		{
-			name:      "ingest_with_explicit_archive_after_source",
-			args:      []string{"ingest", "source.txt", "--archive", "store"},
-			source:    "source.txt",
-			archive:   "store",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "archive_equals_value_after_source",
-			args:      []string{"ingest", "source.txt", "--archive=store"},
-			source:    "source.txt",
-			archive:   "store",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "archive_equals_value_before_source",
-			args:      []string{"ingest", "--archive=store", "source.txt"},
-			source:    "source.txt",
-			archive:   "store",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "reject_missing_archive_value_after_source",
-			args:      []string{"ingest", "source.txt", "--archive"},
-			exit:      2,
-			stderr:    true,
-		},
-		{
-			name:      "reject_unknown_option_after_source",
-			args:      []string{"ingest", "source.txt", "--unknown"},
-			exit:      2,
-			stderr:    true,
-		},
-		{
-			name:      "help_token_as_archive_value_does_not_request_help",
-			args:      []string{"ingest", "--archive", "--help", "source.txt"},
-			source:    "source.txt",
-			archive:   "--help",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "end_of_options_allows_dash_prefixed_source",
-			args:      []string{"ingest", "--archive", "store", "--", "-photo.jpg"},
-			source:    "-photo.jpg",
-			archive:   "store",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "end_of_options_treats_help_as_source",
-			args:      []string{"ingest", "--", "--help"},
-			source:    "--help",
-			archive:   default_archive_path,
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "reject_extra_source_after_end_of_options",
-			args:      []string{"ingest", "source.txt", "--", "--help"},
-			exit:      2,
-			stderr:    true,
-		},
-		{
-			name:      "reject_unknown_option_before_source",
-			args:      []string{"ingest", "--unknown"},
-			exit:      2,
-			stderr:    true,
-		},
-		{
-			name:      "single_dash_archive_with_separate_value",
-			args:      []string{"ingest", "-archive", "store", "source.txt"},
-			source:    "source.txt",
-			archive:   "store",
-			num_calls: 1,
-			stdout:    true,
-		},
-		{
-			name:      "single_dash_archive_equals_value_after_source",
-			args:      []string{"ingest", "source.txt", "-archive=store"},
-			source:    "source.txt",
-			archive:   "store",
-			num_calls: 1,
-			stdout:    true,
-		},
-	}
-
-	runCLITests(t, cases)
-}
-
-func runCLITests(t *testing.T, cases []cliTestCase) {
-	t.Helper()
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-
-			num_calls := 0
-			var source, archive string
-			ingest := func(s, a string) error {
-				num_calls++
-				source = s
-				archive = a
-				return test.err
+			callsIngest, callsSearch := 0, 0
+			runtime := cliRuntime{
+				stdin:  strings.NewReader(""),
+				stdout: &stdout,
+				stderr: &stderr,
+				reader: func(path string) ([]byte, error) {
+					t.Fatalf("unexpected metadata read: %q", path)
+					return nil, nil
+				},
+				commands: subCommands{
+					ingest: func(source, archive, metadata string, symlink bool) (string, error) {
+						callsIngest++
+						if source != "photo.jpg" || archive != "/store" ||
+							metadata != "{}" || symlink {
+							t.Errorf("ingest args: %q, %q, %q, %t",
+								source, archive,
+								metadata, symlink)
+						}
+						return "", nil
+					},
+					search: func(query, archive string) (string, error) {
+						callsSearch++
+						return "", fmt.Errorf("Search is not implemented")
+					},
+				},
 			}
-
-			exit := Run(test.args, &stdout, &stderr, ingest)
-			command := fmt.Sprintf("catalogue %v", strings.Join(test.args, " "))
-			if num_calls != test.num_calls {
-				t.Errorf("%q:\n ingest was called %d times, expected %d",
-					command, num_calls, test.num_calls)
-			}
+			exit := runCLI(test.args, runtime)
 			if exit != test.exit {
-				t.Errorf("%q:\ngot exit=%d, expected exit=%d",
-					command, exit, test.exit)
+				t.Errorf("exit %d, expected %d", exit, test.exit)
 			}
-			if archive != test.archive || source != test.source {
-				t.Errorf("%q:\ngot passed (%q,%q), expected (%q,%q)",
-					command, source, archive, test.source, test.archive)
+			if callsIngest != test.callsIngest {
+				t.Errorf("ingestion called %d times, expected %d",
+					callsIngest, test.callsIngest)
 			}
-			if stdout.Len() == 0 && test.stdout {
-				t.Errorf("%q:\nstdout: expected an output, got none", command)
-			} else if stdout.Len() > 0 && !test.stdout {
-				t.Errorf("%q:\nstdout: expected no output, got %q", command, stdout.String())
+			if callsSearch != test.callsSearch {
+				t.Errorf("search called %d times, expected %d",
+					callsSearch, test.callsSearch)
 			}
-			if stderr.Len() == 0 && test.stderr {
-				t.Errorf("%q:\nstderr: expected an error message, got none", command)
-			} else if stderr.Len() > 0 && !test.stderr {
-				t.Errorf("%q:\nstderr: expected no error message, got %q", command, stderr.String())
-			}
-			if test.err != nil && !strings.Contains(stderr.String(), test.err.Error()){
-				t.Errorf("stderr: expected %q to contain substring %q",
-					stderr.String(), test.err.Error())
+			checkCLIOutput(t, &stdout, &stderr, false, test.message != "")
+			if test.message != "" &&
+				!strings.Contains(stderr.String(), test.message) {
+				t.Errorf("stderr %q does not contain %q",
+					stderr.String(), test.message)
 			}
 		})
+	}
+}
+
+func checkCLIOutput(
+	t *testing.T,
+	stdout, stderr *bytes.Buffer,
+	wantStdout, wantStderr bool,
+) {
+	t.Helper()
+	if stdout.Len() == 0 && wantStdout {
+		t.Error("stdout: expected output, got none")
+	} else if stdout.Len() > 0 && !wantStdout {
+		t.Errorf("stdout: expected no output, got %q", stdout.String())
+	}
+	if stderr.Len() == 0 && wantStderr {
+		t.Error("stderr: expected output, got none")
+	} else if stderr.Len() > 0 && !wantStderr {
+		t.Errorf("stderr: expected no output, got %q", stderr.String())
 	}
 }

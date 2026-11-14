@@ -1,0 +1,42 @@
+package main
+
+import (
+	"fmt"
+)
+
+func runIngest(args []string, archive string, runtime cliRuntime) int {
+	usage :=
+		"Usage: catalogue --archive directory ingest [--metadata filename-or-stdin] [--symlink] file"
+	flags := makeFlagSet("ingest", usage, runtime.stderr)
+	symlink := flags.Bool("symlink", false,
+		"replace the original file with an absolute symlink to its archived location")
+	filename := flags.String("metadata", "",
+		"JSON metadata filename, or '-' to read stdin")
+
+	if exit, stop := parseSubFlags(flags, args, archive); stop {
+		return exit
+	}
+
+	if flags.NArg() != 1 {
+		fmt.Fprintln(runtime.stderr, usage)
+		return 2
+	}
+	source := flags.Arg(0)
+
+	data, err := readMetadata(*filename, runtime.stdin, runtime.reader)
+	if err != nil {
+		fmt.Fprintln(runtime.stderr, "Invalid metadata:", err)
+		return 1
+	}
+	metadata := string(data)
+
+	result, err := runtime.commands.ingest(source, archive, metadata, *symlink)
+	if err != nil {
+		fmt.Fprintln(runtime.stderr, "Ingestion failed:", err)
+		return 1
+	}
+	if result != "" {
+		fmt.Fprintln(runtime.stdout, result)
+	}
+	return 0
+}

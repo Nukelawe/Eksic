@@ -1,88 +1,102 @@
 package main
 
 import (
-	"bytes"
 	"catalogue"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"strings"
+	"os"
 )
 
-type ingestFunc func(source, archive string) error
-func RunCLI(args []string, stdout, stderr io.Writer) int {
-	return Run(args, stdout, stderr, catalogue.Ingest)
+type ingestFunc func(source, archive, metadata string, symlink bool) (string, error)
+type searchFunc func(query, archive string) (string, error)
+
+type subCommands struct {
+	ingest ingestFunc
+	search searchFunc
 }
 
-const default_archive_path = "archive"
-
-func Run(args []string,
-	stdout, stderr io.Writer,
-	ingest ingestFunc) int {
-		usage := func(w io.Writer) {
-			fmt.Fprintln(w, "Usage: catalogue ingest [--archive directory] file")
-		}
-		if len(args) == 0 { usage(stderr); return 2 }
-		if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-			usage(stdout)
-			return 0
-		}
-		if args[0] != "ingest" {
-			fmt.Fprintf(stderr, "Unknown subcommand: %s\n", args[0])
-			usage(stderr)
-			return 2
-		}
-		flags := flag.NewFlagSet("ingest", flag.ContinueOnError)
-		var diagnostics bytes.Buffer
-		flags.SetOutput(&diagnostics)
-		archive := flags.String("archive", default_archive_path,
-			"existing archive directory path")
-		flags.Usage = func() { usage(flags.Output()); flags.PrintDefaults() }
-		if err := flags.Parse(interspersedArgs(flags, args[1:])); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprint(stdout, diagnostics.String())
-				return 0
-			}
-			fmt.Fprint(stderr, diagnostics.String())
-			return 2
-		}
-		if flags.NArg() != 1 { usage(stderr); return 2 }
-		err := ingest(flags.Arg(0), *archive)
-		if err != nil {
-			fmt.Fprintln(stderr, "Filing failed:", err); return 1
-		}
-		fmt.Fprintln(stdout, "Filing succeeeded")
-		return 0
+type cliRuntime struct {
+	stdin    io.Reader
+	stdout   io.Writer
+	stderr   io.Writer
+	reader   fileReader
+	commands subCommands
 }
 
-// interspersedArgs puts options before positional arguments for flag.Parse.
-// Option values stay with their options, even when the value starts with "-".
-func interspersedArgs(flags *flag.FlagSet, args []string) []string {
-	var options, positional []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			positional = append(positional, args[i+1:]...)
-			break
-		}
-		if arg == "-" || !strings.HasPrefix(arg, "-") {
-			positional = append(positional, arg)
-			continue
-		}
-		options = append(options, arg)
-		name := strings.TrimPrefix(arg, "-")
-		name = strings.TrimPrefix(name, "-")
-		if strings.Contains(name, "=") { continue }
-		option := flags.Lookup(name)
-		if option == nil { continue }
-		boolean, ok := option.Value.(interface{ IsBoolFlag() bool })
-		if ok && boolean.IsBoolFlag() { continue }
-		// Leave a missing value at the end so flag.Parse reports it.
-		if i+1 == len(args) { return options }
-		i++
-		options = append(options, args[i])
+func main() {
+	runtime := cliRuntime{
+		stdin:  os.Stdin,
+		stdout: os.Stdout,
+		stderr: os.Stderr,
+		reader: os.ReadFile,
+		commands: subCommands{
+			ingest: catalogue.Ingest,
+			search: catalogue.Search,
+		},
 	}
-	options = append(options, "--")
-	return append(options, positional...)
+	os.Exit(runCLI(os.Args[1:], runtime))
+}
+
+func runCLI(args []string, runtime cliRuntime) int {
+	usage :=
+		"Usage: catalogue --archive directory command [options]\n" +
+			"Commands: ingest, search"
+	flags := makeFlagSet("catalogue", usage, runtime.stderr)
+	archive := flags.String("archive", "",
+		"archive directory path; must already exist")
+
+	if exit, stop := parseFlags(flags, args); stop {
+		return exit
+	}
+
+	args = flags.Args()
+	if len(args) == 0 {
+		fmt.Fprintln(runtime.stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "ingest":
+		return runIngest(args[1:], *archive, runtime)
+	case "search":
+		return runSearch(args[1:], *archive, runtime)
+	default:
+		fmt.Fprintf(runtime.stderr, "Unknown subcommand: %s\n", args[0])
+		fmt.Fprintln(runtime.stderr, usage)
+		return 2
+	}
+}
+
+func makeFlagSet(name, usage string, output io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(output)
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), usage)
+		flags.PrintDefaults()
+	}
+	return flags
+}
+
+func parseFlags(f *flag.FlagSet, args []string) (exit int, stop bool) {
+	err := f.Parse(args)
+	if err == nil {
+		return 0, false
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 0, true
+	}
+	return 2, true
+}
+
+func parseSubFlags(f *flag.FlagSet, args []string, archive string) (exit int, stop bool) {
+	if exit, stop := parseFlags(f, args); stop {
+		return exit, true
+	}
+	if archive == "" {
+		fmt.Fprintln(f.Output(),
+			"An archive path is required: specify --archive before the subcommand")
+		return 2, true
+	}
+	return 0, false
 }

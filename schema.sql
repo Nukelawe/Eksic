@@ -1,42 +1,55 @@
 CREATE TABLE IF NOT EXISTS files (
 	id INTEGER PRIMARY KEY,
-	path TEXT UNIQUE,
-	name TEXT,
-	type TEXT,
-	timestamp TEXT
+	path TEXT UNIQUE NOT NULL, -- path in the archive --
+	name TEXT NOT NULL, -- original filename at the time of ingestion --
+	mimetype TEXT NOT NULL, -- file's Mime type --
+	size INTEGER NOT NULL, -- file size in bytes --
+	timestamp TEXT NOT NULL -- time of ingestion --
 );
 
-CREATE INDEX idx_filename ON files(name);
-CREATE INDEX idx_filetype ON files(name);
-
-CREATE TABLE IF NOT EXISTS tracks (
-	track_id INTEGER PRIMARY KEY,
-	title TEXT,
-	composer TEXT,
-	year INTEGER
+CREATE TABLE IF NOT EXISTS tags (
+	id INTEGER PRIMARY KEY NOT NULL,
+	name TEXT UNIQUE NOT NULL,
+	description TEXT
 );
 
-CREATE TABLE IF NOT EXISTS track_versions (
-	id INTEGER PRIMARY KEY,
-	file_id INTEGER UNIQUE,
-	track_id TEXT,
-	name TEXT, -- often same as track title --
-	year TEXT, -- the year this version was published --
-	performer TEXT,
-	conductor TEXT,
-	duration REAL,
-	description TEXT,
-	FOREIGN KEY (track_id) REFERENCES tracks(track_id) ON DELETE CASCADE,
-	FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS fields (
+	id INTEGER PRIMARY KEY NOT NULL,
+	name TEXT UNIQUE NOT NULL,
+	description TEXT
 );
 
-CREATE TABLE IF NOT EXISTS tempos (
-	tempo_id INTEGER PRIMARY KEY,
-	track_version_id INTEGER,
-	start_bpm REAL,
-	end_bpm REAL,
-	beat_count INTEGER, -- how many beats in this tempo constitutes a repeatable unit --
-	FOREIGN KEY (track_version_id) REFERENCES track_versions(id) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS tag_fields (
+	tag_id INTEGER NOT NULL,
+	field_id INTEGER NOT NULL,
+	PRIMARY KEY (tag_id, field_id),
+	FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE,
+	FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE CASCADE
 );
 
-CREATE INDEX idx_tempos_bpm ON tempos(start_bpm, end_bpm);
+CREATE TABLE IF NOT EXISTS file_tags (
+	file_id INTEGER NOT NULL,
+	tag_id INTEGER NOT NULL,
+	PRIMARY KEY (file_id, tag_id),
+	FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE,
+	FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tagged_file_fields (
+	file_id INTEGER NOT NULL,
+	tag_id INTEGER NOT NULL,
+	field_id INTEGER NOT NULL,
+	value TEXT NOT NULL,
+	PRIMARY KEY (file_id, field_id),
+
+	FOREIGN KEY (tag_id, field_id)
+		REFERENCES tag_fields(tag_id, field_id) ON DELETE CASCADE,
+	FOREIGN KEY (file_id, tag_id)
+		REFERENCES file_tags(file_id, tag_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_filename ON files(name);
+CREATE INDEX IF NOT EXISTS idx_filetype ON files(mimetype);
+CREATE INDEX IF NOT EXISTS idx_filesize ON files(size);
+CREATE INDEX IF NOT EXISTS idx_field_value ON tagged_file_fields(field_id, value);
+CREATE INDEX IF NOT EXISTS idx_tag_name ON file_tags(tag_id);
