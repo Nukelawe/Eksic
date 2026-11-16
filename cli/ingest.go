@@ -1,10 +1,10 @@
-package main
+package cli
 
 import (
 	"fmt"
 )
 
-func runIngest(args []string, archive string, runtime cliRuntime) int {
+func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
 		"Usage: catalogue --archive directory ingest [--metadata filename-or-stdin] [--symlink] file"
 	flags := makeFlagSet("ingest", usage, runtime.stderr)
@@ -13,7 +13,7 @@ func runIngest(args []string, archive string, runtime cliRuntime) int {
 	filename := flags.String("metadata", "",
 		"JSON metadata filename, or '-' to read stdin")
 
-	if exit, stop := parseSubFlags(flags, args, archive); stop {
+	if exit, stop := parseSubFlags(flags, args, archivePath); stop {
 		return exit
 	}
 
@@ -30,7 +30,7 @@ func runIngest(args []string, archive string, runtime cliRuntime) int {
 	}
 	metadata := string(data)
 
-	result, err := runtime.commands.ingest(source, archive, metadata, *symlink)
+	result, err := runtime.commands.ingest(source, archivePath, metadata, *symlink)
 	if err != nil {
 		fmt.Fprintln(runtime.stderr, "Ingestion failed:", err)
 		return 1

@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestRunSearch(t *testing.T) {
+func TestRunInit(t *testing.T) {
 	type testCase struct {
 		name    string
 		args    []string
@@ -20,19 +20,14 @@ func TestRunSearch(t *testing.T) {
 	}
 	cases := []testCase{
 		{
-			name:    "Reject a missing query",
-			archive: "/store",
-			exit:    2,
-			errmsg:  "Usage:",
-		}, {
-			name:    "Reject multiple queries",
-			args:    []string{"holiday", "photos"},
+			name:    "Reject additional arguments",
+			args:    []string{"argument"},
 			archive: "/store",
 			exit:    2,
 			errmsg:  "Usage:",
 		}, {
 			name:   "Reject a missing archive",
-			args:   []string{"photos"},
+			args:   []string{},
 			exit:   2,
 			errmsg: "An archive path is required",
 		}, {
@@ -41,19 +36,19 @@ func TestRunSearch(t *testing.T) {
 			errmsg: "Usage:",
 		}, {
 			name:    "Announce failure",
-			args:    []string{"photos"},
+			args:    []string{},
 			archive: "/store",
 			exit:    1,
 			calls:   1,
-			errmsg:  "invalid JSON",
-			err:     errors.New("invalid JSON"),
+			errmsg:  "permission denied",
+			err:     errors.New("permission denied"),
 		}, {
 			name:    "Print output on success",
-			args:    []string{"photos"},
+			args:    []string{},
 			archive: "/store",
-			result:  "photo.png",
-			outmsg:  `^photo\.png$`,
 			calls:   1,
+			result:  "success",
+			outmsg:  `^success$`,
 		},
 	}
 	for _, test := range cases {
@@ -64,23 +59,22 @@ func TestRunSearch(t *testing.T) {
 				stdout: &stdout,
 				stderr: &stderr,
 				commands: subCommands{
-					search: func(query, archive string) (string, error) {
+					init: func(archivePath string) (string, error) {
 						calls++
-						if archive != "/store" || query != "photos" {
-							t.Errorf("search args: (%q, %q), expected: (\"photos\",\"/store\")",
-								query, archive)
+						if archivePath != "/store" {
+							t.Errorf("init args: %q", archivePath)
 						}
 						return test.result, test.err
 					},
 				},
 			}
-			exit := runSearch(test.args, test.archive, runtime)
+			exit := runInit(test.args, test.archive, runtime)
 			if exit != test.exit {
 				t.Errorf("exit %d, expected %d", exit, test.exit)
 			}
 			checkCLIOutput(t, &stdout, &stderr, test.outmsg, test.errmsg)
 			if calls != test.calls {
-				t.Errorf("search called %d times, expected %d", calls, test.calls)
+				t.Errorf("init called %d times, expected %d", calls, test.calls)
 			}
 		})
 	}

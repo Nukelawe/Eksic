@@ -1,4 +1,4 @@
-package catalogue
+package archive
 
 import (
 	"crypto/sha256"
@@ -16,8 +16,8 @@ import (
 )
 
 // Ingest coordinates file storage. Catalogue persistence will be added here.
-func Ingest(source, archive, metadata string, symlink bool) (string, error) {
-	_, err := storeFile(source, archive)
+func Ingest(source, archivePath, metadata string, symlink bool) (string, error) {
+	_, err := storeFile(source, archivePath)
 	return "", err
 }
 
@@ -33,11 +33,11 @@ type IngestedFile struct {
 
 // Check that the archive path is valid and the directory exists.
 // On success, return the absolute path of the archive
-func archiveDirectory(archive string) (string, error) {
-	if archive == "" {
+func archiveDirectory(archivePath string) (string, error) {
+	if archivePath == "" {
 		return "", errors.New("archive path is required")
 	}
-	path, err := filepath.Abs(archive)
+	path, err := filepath.Abs(archivePath)
 	if err != nil {
 		return "", err
 	}
@@ -55,10 +55,12 @@ func archiveDirectory(archive string) (string, error) {
 // time. Same-day duplicates share storage; copies across dates remain separate.
 // The archive path is required and must already exist.
 // Only dated subdirectories are created. The source is never modified.
-func storeFile(source, archive string) (IngestedFile, error) {
+func storeFile(source, archivePath string) (IngestedFile, error) {
 	var result IngestedFile
-	archive_path, err := archiveDirectory(archive)
-	if err != nil { return result, err }
+	archivePath, err := archiveDirectory(archivePath)
+	if err != nil {
+		return result, err
+	}
 
 	source_path, err := filepath.Abs(source)
 	if err != nil {
@@ -79,7 +81,7 @@ func storeFile(source, archive string) (IngestedFile, error) {
 
 	// create timestamp based directories
 	timestamp := time.Now().UTC()
-	dest_dir := archive_path
+	dest_dir := archivePath
 	for _, part := range strings.Split(timestamp.Format("2006/01/02"), "/") {
 		dest_dir = filepath.Join(dest_dir, part)
 		if err := os.Mkdir(dest_dir, 0755); err != nil && !errors.Is(err, os.ErrExist) {

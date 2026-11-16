@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -127,14 +127,14 @@ func TestRunIngest(t *testing.T) {
 				stdout: &stdout,
 				stderr: &stderr,
 				commands: subCommands{ingest: func(
-					source, archive, metadata string, symlink bool,
+					source, archivePath, metadata string, symlink bool,
 				) (string, error) {
 					calls++
 					if source != "photo.jpg" ||
-						archive != test.archive {
+						archivePath != test.archive {
 						t.Errorf("source %q, archive %q; "+
 							"expected photo.jpg, %s",
-							source, archive, test.archive)
+							source, archivePath, test.archive)
 					}
 					if metadata != test.metadata {
 						t.Errorf("metadata %q, expected %q",

@@ -1,4 +1,4 @@
-package catalogue
+package archive
 
 import (
 	"errors"
@@ -10,22 +10,22 @@ import (
 )
 
 func TestInit(t *testing.T) {
-	archive := filepath.Join(t.TempDir(), "Personal archive ?#%")
-	if err := os.Mkdir(archive, 0700); err != nil {
+	archivePath := filepath.Join(t.TempDir(), "Personal archive ?#%")
+	if err := os.Mkdir(archivePath, 0700); err != nil {
 		t.Fatal(err)
 	}
 
-	output, err := Init(archive)
+	output, err := Init(archivePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if output != "" {
 		t.Errorf("output %q, expected no output", output)
 	}
-	checkArchiveEntries(t, archive, []string{databaseFilename})
+	checkArchiveEntries(t, archivePath, []string{databaseFilename})
 
 	// Query the published database, after Init has closed its own connection.
-	db, err := openDatabase(filepath.Join(archive, databaseFilename))
+	db, err := openDatabase(filepath.Join(archivePath, databaseFilename))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,16 +126,16 @@ func TestInitRejectsInvalidArchive(t *testing.T) {
 }
 
 func TestInitPreservesExistingDatabase(t *testing.T) {
-	archive := t.TempDir()
-	if _, err := Init(archive); err != nil {
+	archivePath := t.TempDir()
+	if _, err := Init(archivePath); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(archive, databaseFilename)
+	path := filepath.Join(archivePath, databaseFilename)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Init(archive); !errors.Is(err, os.ErrExist) {
+	if _, err := Init(archivePath); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("error %v, expected an existing database error", err)
 	}
 	after, err := os.ReadFile(path)
@@ -145,7 +145,7 @@ func TestInitPreservesExistingDatabase(t *testing.T) {
 	if !slices.Equal(before, after) {
 		t.Error("initialization modified the existing database")
 	}
-	checkArchiveEntries(t, archive, []string{databaseFilename})
+	checkArchiveEntries(t, archivePath, []string{databaseFilename})
 }
 
 func TestInitPreservesExistingPath(t *testing.T) {
@@ -159,7 +159,7 @@ func TestInitPreservesExistingPath(t *testing.T) {
 				return os.WriteFile(path, []byte("existing data"), 0600)
 			},
 		}, {
-			name:  "Preserve a directory at the database path",
+			name: "Preserve a directory at the database path",
 			setup: func(path string) error {
 				return os.Mkdir(path, 0700)
 			},
@@ -172,8 +172,8 @@ func TestInitPreservesExistingPath(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			archive := t.TempDir()
-			path := filepath.Join(archive, databaseFilename)
+			archivePath := t.TempDir()
+			path := filepath.Join(archivePath, databaseFilename)
 			if err := test.setup(path); err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func TestInitPreservesExistingPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Init(archive); !errors.Is(err, os.ErrExist) {
+			if _, err := Init(archivePath); !errors.Is(err, os.ErrExist) {
 				t.Fatalf("error %v, expected an existing path error", err)
 			}
 			after, err := os.Lstat(path)
@@ -191,35 +191,35 @@ func TestInitPreservesExistingPath(t *testing.T) {
 			if !os.SameFile(before, after) {
 				t.Error("initialization replaced the existing path")
 			}
-			checkArchiveEntries(t, archive, []string{databaseFilename})
+			checkArchiveEntries(t, archivePath, []string{databaseFilename})
 		})
 	}
 }
 
 func TestInitCleansUpAfterSchemaFailure(t *testing.T) {
-	archive := t.TempDir()
-	if err := os.WriteFile(filepath.Join(archive, "keep"), nil, 0600); err != nil {
+	archivePath := t.TempDir()
+	if err := os.WriteFile(filepath.Join(archivePath, "keep"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := initializeDatabase(archive, `
+	err := initializeDatabase(archivePath, `
 		CREATE TABLE partial (id INTEGER PRIMARY KEY);
 		INVALID SQL;
 	`)
 	if err == nil || !strings.Contains(err.Error(), "apply database schema") {
 		t.Fatalf("error %v, expected a schema error", err)
 	}
-	checkArchiveEntries(t, archive, []string{"keep"})
+	checkArchiveEntries(t, archivePath, []string{"keep"})
 
 	// A failed attempt must not prevent subsequent initialization.
-	if _, err := Init(archive); err != nil {
+	if _, err := Init(archivePath); err != nil {
 		t.Fatal(err)
 	}
-	checkArchiveEntries(t, archive, []string{databaseFilename, "keep"})
+	checkArchiveEntries(t, archivePath, []string{databaseFilename, "keep"})
 }
 
-func checkArchiveEntries(t *testing.T, archive string, want []string) {
+func checkArchiveEntries(t *testing.T, archivePath string, want []string) {
 	t.Helper()
-	entries, err := os.ReadDir(archive)
+	entries, err := os.ReadDir(archivePath)
 	if err != nil {
 		t.Fatal(err)
 	}

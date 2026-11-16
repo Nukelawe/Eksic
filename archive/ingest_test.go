@@ -1,4 +1,4 @@
-package catalogue
+package archive
 
 import (
 	"crypto/sha256"
@@ -16,15 +16,15 @@ func TestStoreFile(t *testing.T) {
 	if err := os.WriteFile(source, content, 0600); err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(root, "archive")
-	if err := os.Mkdir(archive, 0755); err != nil {
+	archivePath := filepath.Join(root, "archive")
+	if err := os.Mkdir(archivePath, 0755); err != nil {
 		t.Fatal(err)
 	}
-	first, err := storeFile(source, archive)
+	first, err := storeFile(source, archivePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := storeFile(source, archive)
+	second, err := storeFile(source, archivePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestStoreFile(t *testing.T) {
 	if err := os.WriteFile(first.ArchivedPath, []byte("corrupt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := storeFile(source, archive); err == nil || !strings.Contains(err.Error(), "mismatch") {
+	if _, err := storeFile(source, archivePath); err == nil || !strings.Contains(err.Error(), "mismatch") {
 		t.Fatalf("expected corruption error, got %v", err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(first.ArchivedPath))
@@ -91,11 +91,11 @@ func TestArchiveConfiguration(t *testing.T) {
 	if _, err := storeFile(source, ""); err == nil {
 		t.Fatal("expected missing archive directory error")
 	}
-	archive := filepath.Join(root, "missing_archive")
-	if _, err := storeFile(source, archive); err == nil {
+	archivePath := filepath.Join(root, "missing_archive")
+	if _, err := storeFile(source, archivePath); err == nil {
 		t.Fatal("expected missing archive error")
 	}
-	if _, err := os.Stat(archive); !os.IsNotExist(err) {
+	if _, err := os.Stat(archivePath); !os.IsNotExist(err) {
 		t.Fatal("missing archive was created")
 	}
 	if _, err := storeFile(source, source); err == nil {

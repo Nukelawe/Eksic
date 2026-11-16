@@ -1,7 +1,7 @@
-package main
+package cli
 
 import (
-	"catalogue"
+	"catalogue/archive"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,9 +9,9 @@ import (
 	"os"
 )
 
-type ingestFunc func(source, archive, metadata string, symlink bool) (string, error)
-type searchFunc func(query, archive string) (string, error)
-type initFunc   func(archive string) (string, error)
+type ingestFunc func(source, archivePath, metadata string, symlink bool) (string, error)
+type searchFunc func(query, archivePath string) (string, error)
+type initFunc func(archivePath string) (string, error)
 
 type subCommands struct {
 	ingest ingestFunc
@@ -27,19 +27,20 @@ type cliRuntime struct {
 	commands subCommands
 }
 
-func main() {
+// Run executes the CLI with the supplied arguments and returns its exit status.
+func Run(args []string) int {
 	runtime := cliRuntime{
 		stdin:  os.Stdin,
 		stdout: os.Stdout,
 		stderr: os.Stderr,
 		reader: os.ReadFile,
 		commands: subCommands{
-			ingest: catalogue.Ingest,
-			search: catalogue.Search,
-			init:   catalogue.Init,
+			ingest: archive.Ingest,
+			search: archive.Search,
+			init:   archive.Init,
 		},
 	}
-	os.Exit(runCLI(os.Args[1:], runtime))
+	return runCLI(args, runtime)
 }
 
 func runCLI(args []string, runtime cliRuntime) int {
@@ -47,7 +48,7 @@ func runCLI(args []string, runtime cliRuntime) int {
 		"Usage: catalogue --archive directory command [options]\n" +
 			"Commands: ingest, search, init"
 	flags := makeFlagSet("catalogue", usage, runtime.stderr)
-	archive := flags.String("archive", "",
+	archivePath := flags.String("archive", "",
 		"archive directory path; must already exist")
 
 	if exit, stop := parseFlags(flags, args); stop {
@@ -61,11 +62,11 @@ func runCLI(args []string, runtime cliRuntime) int {
 	}
 	switch args[0] {
 	case "ingest":
-		return runIngest(args[1:], *archive, runtime)
+		return runIngest(args[1:], *archivePath, runtime)
 	case "search":
-		return runSearch(args[1:], *archive, runtime)
+		return runSearch(args[1:], *archivePath, runtime)
 	case "init":
-		return runInit(args[1:], *archive, runtime)
+		return runInit(args[1:], *archivePath, runtime)
 	default:
 		fmt.Fprintf(runtime.stderr, "Unknown subcommand: %s\n", args[0])
 		fmt.Fprintln(runtime.stderr, usage)
@@ -94,11 +95,11 @@ func parseFlags(f *flag.FlagSet, args []string) (exit int, stop bool) {
 	return 2, true
 }
 
-func parseSubFlags(f *flag.FlagSet, args []string, archive string) (exit int, stop bool) {
+func parseSubFlags(f *flag.FlagSet, args []string, archivePath string) (exit int, stop bool) {
 	if exit, stop := parseFlags(f, args); stop {
 		return exit, true
 	}
-	if archive == "" {
+	if archivePath == "" {
 		fmt.Fprintln(f.Output(),
 			"An archive path is required: specify --archive before the subcommand")
 		return 2, true

@@ -1,4 +1,4 @@
-package catalogue
+package archive
 
 import (
 	"database/sql"
@@ -19,12 +19,12 @@ var databaseSchema string
 
 // Init creates a catalogue database in an existing archive directory.
 // An existing database is never replaced. Success produces no output.
-func Init(archive string) (string, error) {
-	return "", initializeDatabase(archive, databaseSchema)
+func Init(archivePath string) (string, error) {
+	return "", initializeDatabase(archivePath, databaseSchema)
 }
 
-func initializeDatabase(archive, schema string) error {
-	archivePath, err := archiveDirectory(archive)
+func initializeDatabase(archivePath, schema string) error {
+	archivePath, err := archiveDirectory(archivePath)
 	if err != nil {
 		return err
 	}

@@ -1,15 +1,15 @@
-package main
+package cli
 
 import (
 	"fmt"
 )
 
-func runInit(args []string, archive string, runtime cliRuntime) int {
+func runInit(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
 		"Usage: catalogue --archive directory init"
 	flags := makeFlagSet("init", usage, runtime.stderr)
 
-	if exit, stop := parseSubFlags(flags, args, archive); stop {
+	if exit, stop := parseSubFlags(flags, args, archivePath); stop {
 		return exit
 	}
 
@@ -18,7 +18,7 @@ func runInit(args []string, archive string, runtime cliRuntime) int {
 		return 2
 	}
 
-	output, err := runtime.commands.init(archive)
+	output, err := runtime.commands.init(archivePath)
 
 	if err != nil {
 		fmt.Fprintln(runtime.stderr, "Failed to initialize the database:", err)

@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -74,27 +74,27 @@ func TestCLI(t *testing.T) {
 					return nil, nil
 				},
 				commands: subCommands{
-					ingest: func(source, archive, metadata string, symlink bool) (string, error) {
+					ingest: func(source, archivePath, metadata string, symlink bool) (string, error) {
 						calls = append(calls, "ingest")
-						if source != "photo.jpg" || archive != "/store" ||
+						if source != "photo.jpg" || archivePath != "/store" ||
 							metadata != "{}" || symlink {
 							t.Errorf("ingest args: %q, %q, %q, %t",
-								source, archive,
+								source, archivePath,
 								metadata, symlink)
 						}
 						return "", nil
 					},
-					search: func(query, archive string) (string, error) {
+					search: func(query, archivePath string) (string, error) {
 						calls = append(calls, "search")
-						if archive != "/store" {
-							t.Errorf("search args: %q", archive)
+						if archivePath != "/store" {
+							t.Errorf("search args: %q", archivePath)
 						}
 						return "", nil
 					},
-					init: func(archive string) (string, error) {
+					init: func(archivePath string) (string, error) {
 						calls = append(calls, "init")
-						if archive != "/store" {
-							t.Errorf("init args: %q", archive)
+						if archivePath != "/store" {
+							t.Errorf("init args: %q", archivePath)
 						}
 						return "", nil
 					},

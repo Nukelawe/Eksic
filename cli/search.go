@@ -1,14 +1,14 @@
-package main
+package cli
 
 import (
 	"fmt"
 )
 
-func runSearch(args []string, archive string, runtime cliRuntime) int {
+func runSearch(args []string, archivePath string, runtime cliRuntime) int {
 	usage := "Usage: catalogue --archive directory search query"
 	flags := makeFlagSet("search", usage, runtime.stderr)
 
-	if exit, stop := parseSubFlags(flags, args, archive); stop {
+	if exit, stop := parseSubFlags(flags, args, archivePath); stop {
 		return exit
 	}
 
@@ -18,7 +18,7 @@ func runSearch(args []string, archive string, runtime cliRuntime) int {
 	}
 	query := flags.Arg(0)
 
-	output, err := runtime.commands.search(query, archive)
+	output, err := runtime.commands.search(query, archivePath)
 
 	if err != nil {
 		fmt.Fprintln(runtime.stderr, "Query failed:", err)
