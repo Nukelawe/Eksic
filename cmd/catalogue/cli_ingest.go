@@ -36,7 +36,7 @@ func runIngest(args []string, archive string, runtime cliRuntime) int {
 		return 1
 	}
 	if result != "" {
-		fmt.Fprintln(runtime.stdout, result)
+		fmt.Fprint(runtime.stdout, result)
 	}
 	return 0
 }

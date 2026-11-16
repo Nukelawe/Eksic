@@ -11,10 +11,12 @@ import (
 
 type ingestFunc func(source, archive, metadata string, symlink bool) (string, error)
 type searchFunc func(query, archive string) (string, error)
+type initFunc   func(archive string) (string, error)
 
 type subCommands struct {
 	ingest ingestFunc
 	search searchFunc
+	init   initFunc
 }
 
 type cliRuntime struct {
@@ -34,6 +36,7 @@ func main() {
 		commands: subCommands{
 			ingest: catalogue.Ingest,
 			search: catalogue.Search,
+			init:   catalogue.Init,
 		},
 	}
 	os.Exit(runCLI(os.Args[1:], runtime))
@@ -42,7 +45,7 @@ func main() {
 func runCLI(args []string, runtime cliRuntime) int {
 	usage :=
 		"Usage: catalogue --archive directory command [options]\n" +
-			"Commands: ingest, search"
+			"Commands: ingest, search, init"
 	flags := makeFlagSet("catalogue", usage, runtime.stderr)
 	archive := flags.String("archive", "",
 		"archive directory path; must already exist")
@@ -61,6 +64,8 @@ func runCLI(args []string, runtime cliRuntime) int {
 		return runIngest(args[1:], *archive, runtime)
 	case "search":
 		return runSearch(args[1:], *archive, runtime)
+	case "init":
+		return runInit(args[1:], *archive, runtime)
 	default:
 		fmt.Fprintf(runtime.stderr, "Unknown subcommand: %s\n", args[0])
 		fmt.Fprintln(runtime.stderr, usage)

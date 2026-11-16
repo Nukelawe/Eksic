@@ -17,15 +17,14 @@ func TestRunIngest(t *testing.T) {
 		contents  string
 		readErr   error
 		ingestErr error
-		result    string
 		calls     int
 		reads     int
 		metadata  string
 		symlink   bool
 		exit      int
-		stdout    bool
-		stderr    bool
-		message   string
+		result    string
+		outmsg    string
+		errmsg    string
 	}
 	cases := []testCase{
 		{
@@ -70,7 +69,7 @@ func TestRunIngest(t *testing.T) {
 			calls:    1,
 			metadata: "{}",
 			result:   "/store/photo.jpg",
-			stdout:   true,
+			outmsg:   `/store/photo\.jpg`,
 		}, {
 			name:     "A file read failure is an execution error",
 			args:     []string{"--metadata", "metadata.json", "photo.jpg"},
@@ -79,16 +78,14 @@ func TestRunIngest(t *testing.T) {
 			readErr:  errors.New("permission denied"),
 			reads:    1,
 			exit:     1,
-			stderr:   true,
-			message:  "permission denied",
+			errmsg:   "permission denied",
 		}, {
 			name:    "Invalid JSON is an execution error",
 			args:    []string{"--metadata", "-", "photo.jpg"},
 			archive: "/store",
 			stdin:   "{",
 			exit:    1,
-			stderr:  true,
-			message: "Invalid metadata",
+			errmsg:  "Invalid metadata",
 		}, {
 			name:      "An ingestion failure is reported",
 			args:      []string{"photo.jpg"},
@@ -96,37 +93,29 @@ func TestRunIngest(t *testing.T) {
 			calls:     1,
 			metadata:  "{}",
 			ingestErr: errors.New("disk full"),
-			result:    "ignored",
 			exit:      1,
-			stderr:    true,
-			message:   "disk full",
+			errmsg:    "disk full",
 		}, {
 			name:    "Reject a missing source before reading metadata",
 			args:    []string{"--metadata", "metadata.json"},
 			archive: "/store",
 			exit:    2,
-			stderr:  true,
-			message: "Usage:",
+			errmsg:  "Usage:",
 		}, {
-			name: "Reject multiple sources before reading metadata",
-			args: []string{
-				"--metadata", "metadata.json", "photo.jpg", "other.jpg",
-			},
+			name:    "Reject multiple sources before reading metadata",
+			args:    []string{"--metadata", "metadata.json", "photo.jpg", "other.jpg"},
 			archive: "/store",
 			exit:    2,
-			stderr:  true,
-			message: "Usage:",
+			errmsg:  "Usage:",
 		}, {
-			name:    "Reject a missing archive before reading metadata",
-			args:    []string{"--metadata", "metadata.json", "photo.jpg"},
-			exit:    2,
-			stderr:  true,
-			message: "An archive path is required",
+			name:   "Reject a missing archive before reading metadata",
+			args:   []string{"--metadata", "metadata.json", "photo.jpg"},
+			exit:   2,
+			errmsg: "An archive path is required",
 		}, {
-			name:    "Help without an archive does not read metadata",
-			args:    []string{"--metadata", "metadata.json", "--help"},
-			stderr:  true,
-			message: "Usage:",
+			name:   "Help without an archive does not read metadata",
+			args:   []string{"--metadata", "metadata.json", "--help"},
+			errmsg: "Usage:",
 		},
 	}
 	for _, test := range cases {
@@ -178,16 +167,7 @@ func TestRunIngest(t *testing.T) {
 			if exit != test.exit {
 				t.Errorf("exit %d, expected %d", exit, test.exit)
 			}
-			checkCLIOutput(t, &stdout, &stderr, test.stdout, test.stderr)
-			if test.stdout && stdout.String() != test.result+"\n" {
-				t.Errorf("stdout %q, expected %q",
-					stdout.String(), test.result+"\n")
-			}
-			if test.message != "" &&
-				!strings.Contains(stderr.String(), test.message) {
-				t.Errorf("stderr %q does not contain %q",
-					stderr.String(), test.message)
-			}
+			checkCLIOutput(t, &stdout, &stderr, test.outmsg, test.errmsg)
 		})
 	}
 }

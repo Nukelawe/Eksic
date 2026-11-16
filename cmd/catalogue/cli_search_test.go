@@ -2,9 +2,8 @@ package main
 
 import (
 	"bytes"
-	"strings"
+	"errors"
 	"testing"
-	"fmt"
 )
 
 func TestRunSearch(t *testing.T) {
@@ -13,40 +12,65 @@ func TestRunSearch(t *testing.T) {
 		args    []string
 		archive string
 		exit    int
-		message string
+		errmsg  string
+		outmsg  string
+		result  string
+		err     error
+		calls   int
 	}
 	cases := []testCase{
 		{
 			name:    "Reject a missing query",
 			archive: "/store",
 			exit:    2,
-			message: "Usage:",
+			errmsg:  "Usage:",
 		}, {
 			name:    "Reject multiple queries",
 			args:    []string{"holiday", "photos"},
 			archive: "/store",
 			exit:    2,
-			message: "Usage:",
+			errmsg:  "Usage:",
 		}, {
-			name:    "Reject a missing archive",
-			args:    []string{"holiday"},
-			exit:    2,
-			message: "An archive path is required",
+			name:   "Reject a missing archive",
+			args:   []string{"photos"},
+			exit:   2,
+			errmsg: "An archive path is required",
 		}, {
-			name:    "Show help without an archive",
-			args:    []string{"--help"},
-			message: "Usage:",
+			name:   "Show help without an archive",
+			args:   []string{"--help"},
+			errmsg: "Usage:",
+		}, {
+			name:    "Announce failure",
+			args:    []string{"photos"},
+			archive: "/store",
+			exit:    1,
+			calls:   1,
+			errmsg:  "invalid JSON",
+			err:     errors.New("invalid JSON"),
+		}, {
+			name:    "Print output on success",
+			args:    []string{"photos"},
+			archive: "/store",
+			result:  "photo.png",
+			outmsg:  `^photo\.png$`,
+			calls:   1,
 		},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
+			calls := 0
 			runtime := cliRuntime{
 				stdout: &stdout,
 				stderr: &stderr,
 				commands: subCommands{
 					search: func(query, archive string) (string, error) {
-						return "", fmt.Errorf("Search is not implemented")
+						calls++
+						if archive != "/store" || query != "photos" {
+							t.Errorf("search args: (%q, %q), expected: (\"photos\",\"/store\")",
+								query, archive)
+						}
+						return test.result, test.err
 					},
 				},
 			}
@@ -54,10 +78,9 @@ func TestRunSearch(t *testing.T) {
 			if exit != test.exit {
 				t.Errorf("exit %d, expected %d", exit, test.exit)
 			}
-			checkCLIOutput(t, &stdout, &stderr, false, true)
-			if !strings.Contains(stderr.String(), test.message) {
-				t.Errorf("stderr %q does not contain %q",
-					stderr.String(), test.message)
+			checkCLIOutput(t, &stdout, &stderr, test.outmsg, test.errmsg)
+			if calls != test.calls {
+				t.Errorf("search called %d times, expected %d", calls, test.calls)
 			}
 		})
 	}
