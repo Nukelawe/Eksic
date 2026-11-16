@@ -33,7 +33,7 @@ func TestStoreFile(t *testing.T) {
 		first.SizeBytes != int64(len(content)) ||
 		first.MIMEType != "text/plain" ||
 		first.SHA256 != fmt.Sprintf("%x", sha256.Sum256(content)) {
-			t.Fatalf("unexpected metadata: %+v", first)
+		t.Fatalf("unexpected metadata: %+v", first)
 	}
 	if first.ArchivedPath != second.ArchivedPath {
 		t.Fatal("duplicate was not reused")
@@ -84,8 +84,9 @@ func TestEmptyAndMissing(t *testing.T) {
 func TestArchiveConfiguration(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source.txt")
-	if err := os.WriteFile(source, []byte("lorem ipsum\n"), 0600);
-		err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("lorem ipsum\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := storeFile(source, ""); err == nil {
 		t.Fatal("expected missing archive directory error")
