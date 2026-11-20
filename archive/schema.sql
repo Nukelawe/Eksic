@@ -1,22 +1,21 @@
 CREATE TABLE IF NOT EXISTS files (
 	id INTEGER PRIMARY KEY,
 	path TEXT UNIQUE NOT NULL, -- path in the archive --
-	name TEXT NOT NULL, -- original filename at the time of ingestion --
-	mimetype TEXT NOT NULL, -- file's Mime type --
-	size INTEGER NOT NULL, -- file size in bytes --
-	timestamp TEXT NOT NULL -- time of ingestion --
+	filename TEXT NOT NULL, -- original filename at the time of ingestion --
+	mime_type TEXT NOT NULL, -- file's Mime type --
+	size_bytes INTEGER NOT NULL, -- file size in bytes --
+	archival_time TEXT NOT NULL, -- time of ingestion --
+	sha256 TEXT NOT NULL -- sha256 checksum of the file --
 );
 
 CREATE TABLE IF NOT EXISTS tags (
 	id INTEGER PRIMARY KEY NOT NULL,
-	name TEXT UNIQUE NOT NULL,
-	description TEXT
+	name TEXT UNIQUE NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS fields (
 	id INTEGER PRIMARY KEY NOT NULL,
-	name TEXT UNIQUE NOT NULL,
-	description TEXT
+	name TEXT UNIQUE NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS tag_fields (
@@ -48,8 +47,9 @@ CREATE TABLE IF NOT EXISTS tagged_file_fields (
 		REFERENCES file_tags(file_id, tag_id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_filename ON files(name);
-CREATE INDEX IF NOT EXISTS idx_filetype ON files(mimetype);
-CREATE INDEX IF NOT EXISTS idx_filesize ON files(size);
+CREATE INDEX IF NOT EXISTS idx_filename ON files(filename);
+CREATE INDEX IF NOT EXISTS idx_filetype ON files(mime_type);
+CREATE INDEX IF NOT EXISTS idx_filesize ON files(size_bytes);
 CREATE INDEX IF NOT EXISTS idx_field_value ON tagged_file_fields(field_id, value);
 CREATE INDEX IF NOT EXISTS idx_tag_name ON file_tags(tag_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_file_sha256 ON files(sha256);

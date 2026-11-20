@@ -7,134 +7,123 @@ import (
 	"testing"
 )
 
-func TestReadMetadata(t *testing.T) {
-	type testCase struct {
-		name      string
-		input     string
-		filename  string
-		contents  string
-		readErr   error
-		wantError bool
-		num_calls int
-		stdin     bool
+func TestReadMetadataDefault(t *testing.T) {
+	readFile := func(path string) ([]byte, error) {
+		t.Fatalf("default metadata must not read a file: %q", path)
+		return nil, nil
 	}
-	cases := []testCase{
-		{
-			name:     "Read metadata from a file",
-			input:    "metadata.json",
-			filename: "metadata.json",
-			contents: `{"tags":{}}`, num_calls: 1,
-		}, {
-			name:     "Read a file with braces in its name",
-			input:    "{metadata}.json",
-			filename: "{metadata}.json",
-			contents: `{}`, num_calls: 1,
-		}, {
-			name:      "Treat a JSON looking argument as a filename",
-			input:     `{}`,
-			filename:  `{}`,
-			readErr:   errors.New("not found"),
-			wantError: true, num_calls: 1,
-		}, {
-			name:     "Read an object from standard input",
-			input:    "-",
-			stdin:    true,
-			contents: `{"tags":{"media":{}}}`,
-		}, {
-			name:     "Preserve whitespace from standard input",
-			input:    "-",
-			stdin:    true,
-			contents: " \n {}\n",
-		}, {
-			name:      "Report a standard input read failure",
-			input:     "-",
-			stdin:     true,
-			readErr:   errors.New("input failed"),
-			wantError: true,
-		}, {
-			name:      "Report a missing metadata file",
-			input:     "missing.json",
-			filename:  "missing.json",
-			readErr:   errors.New("not found"),
-			wantError: true, num_calls: 1,
-		}, {
-			name:     "An empty argument uses an empty object",
-			input:    "",
-			contents: `{}`,
-		}, {
-			name:      "Reject invalid JSON in a file",
-			input:     "metadata.json",
-			filename:  "metadata.json",
-			contents:  `{`,
-			wantError: true, num_calls: 1,
-		}, {
-			name:      "Reject an array as the root value",
-			input:     "metadata.json",
-			filename:  "metadata.json",
-			contents:  `[]`,
-			wantError: true, num_calls: 1,
-		}, {
-			name:      "Reject null as the root value",
-			input:     "metadata.json",
-			filename:  "metadata.json",
-			contents:  `null`,
-			wantError: true, num_calls: 1,
-		}, {
-			name:      "Reject multiple JSON objects",
-			input:     "-",
-			stdin:     true,
-			contents:  `{} {}`,
-			wantError: true,
-		}, {
-			name:      "Reject empty standard input",
-			input:     "-",
-			stdin:     true,
-			wantError: true,
-		},
+
+	data, err := readMetadata("", nil, readFile)
+	if err != nil { t.Fatal(err) }
+	if string(data) != "{}" { t.Errorf("metadata %q, expected an empty object", data) }
+}
+
+func TestReadMetadataFile(t *testing.T) {
+	cases := []struct {
+		name     string
+		filename string
+	}{
+		{name: "Read metadata from a file", filename: "metadata.json"},
+		{name: "Read a file with braces in its name", filename: "{metadata}.json"},
+		{name: "Treat a JSON looking argument as a filename", filename: "{}"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			calls := 0
+			const contents = `{"tags":{}}`
+			reads := 0
 			readFile := func(path string) ([]byte, error) {
-				calls++
-				if test.filename == "" || path != test.filename {
-					t.Fatalf("unexpected file read: %q", path)
+				reads++
+				if path != test.filename {
+					t.Errorf("read %q, expected %q", path, test.filename)
 				}
-				return []byte(test.contents), test.readErr
+				return []byte(contents), nil
 			}
-			stdinRead := false
-			input := strings.NewReader(test.contents)
-			stdin := readerFunc(func(p []byte) (int, error) {
-				stdinRead = true
-				if !test.stdin {
-					t.Fatal("stdin must not be read for file input")
-				}
-				if test.readErr != nil {
-					return 0, test.readErr
-				}
-				return input.Read(p)
-			})
-			data, err := readMetadata(test.input, stdin, readFile)
-			if (err != nil) != test.wantError {
-				t.Fatalf("got error %v; expected error=%t",
-					err, test.wantError)
+
+			data, err := readMetadata(test.filename, nil, readFile)
+			if err != nil { t.Fatal(err) }
+			if reads != 1 { t.Errorf("file read %d times, expected 1", reads) }
+			if string(data) != contents { t.Errorf("metadata %q, expected %q", data, contents) }
+		})
+	}
+}
+
+func TestReadMetadataStdin(t *testing.T) {
+	cases := []struct {
+		name     string
+		contents string
+	}{
+		{name: "Read an object from standard input", contents: `{"tags":{"media":{}}}`},
+		{name: "Preserve whitespace from standard input", contents: " \n {}\n"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			readFile := func(path string) ([]byte, error) {
+				t.Fatalf("stdin metadata must not read a file: %q", path)
+				return nil, nil
 			}
-			if calls != test.num_calls {
-				t.Errorf("file read %d times; expected %d",
-					calls, test.num_calls)
+			stdin := strings.NewReader(test.contents)
+
+			data, err := readMetadata("-", stdin, readFile)
+			if err != nil { t.Fatal(err) }
+			if string(data) != test.contents {
+				t.Errorf("metadata %q, expected %q", data, test.contents)
 			}
-			if stdinRead != test.stdin {
-				t.Errorf("stdin read=%t; expected %t",
-					stdinRead, test.stdin)
+		})
+	}
+}
+
+func TestReadMetadataReadErrors(t *testing.T) {
+	t.Run("Preserve a metadata file read error", func(t *testing.T) {
+		readErr := errors.New("not found")
+		readFile := func(path string) ([]byte, error) {
+			return nil, readErr
+		}
+
+		data, err := readMetadata("missing.json", nil, readFile)
+		if !errors.Is(err, readErr) {
+			t.Errorf("error %v, expected wrapped %v", err, readErr)
+		}
+		if data != nil { t.Errorf("failed read returned metadata %q", data) }
+	})
+
+	t.Run("Preserve a standard input read error", func(t *testing.T) {
+		readErr := errors.New("input failed")
+		stdin := readerFunc(func(p []byte) (int, error) {
+			return 0, readErr
+		})
+		readFile := func(path string) ([]byte, error) {
+			t.Fatalf("stdin metadata must not read a file: %q", path)
+			return nil, nil
+		}
+
+		data, err := readMetadata("-", stdin, readFile)
+		if !errors.Is(err, readErr) {
+			t.Errorf("error %v, expected wrapped %v", err, readErr)
+		}
+		if data != nil { t.Errorf("failed read returned metadata %q", data) }
+	})
+}
+
+func TestReadMetadataRejectsInvalidJSON(t *testing.T) {
+	cases := []struct {
+		name     string
+		contents string
+	}{
+		{name: "Reject malformed JSON", contents: "{"},
+		{name: "Reject an array as the root value", contents: "[]"},
+		{name: "Reject null as the root value", contents: "null"},
+		{name: "Reject multiple JSON objects", contents: "{} {}"},
+		{name: "Reject empty input", contents: ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			readFile := func(path string) ([]byte, error) {
+				return []byte(test.contents), nil
 			}
-			if err == nil && string(data) != test.contents {
-				t.Errorf("got metadata %q; expected %q",
-					data, test.contents)
-			}
-			if test.readErr != nil && !errors.Is(err, test.readErr) {
-				t.Errorf("expected wrapped read error %v, got %v",
-					test.readErr, err)
-			}
+
+			data, err := readMetadata("metadata.json", nil, readFile)
+			if err == nil { t.Fatal("expected rejection of invalid JSON metadata") }
+			if data != nil { t.Errorf("invalid input returned metadata %q", data) }
 		})
 	}
 }

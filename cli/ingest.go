@@ -1,16 +1,15 @@
 package cli
 
-import (
-	"fmt"
-)
+import "fmt"
 
 func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
-		"Usage: catalogue --archive directory ingest [--metadata filename-or-stdin] [--symlink] file"
+		"Usage: catalogue --archive directory ingest " +
+			"[--metadata filename-or-stdin] [--symlink] file"
 	flags := makeFlagSet("ingest", usage, runtime.stderr)
 	symlink := flags.Bool("symlink", false,
 		"replace the original file with an absolute symlink to its archived location")
-	filename := flags.String("metadata", "",
+	metadataFile := flags.String("metadata", "",
 		"JSON metadata filename, or '-' to read stdin")
 
 	if exit, stop := parseSubFlags(flags, args, archivePath); stop {
@@ -23,7 +22,7 @@ func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	}
 	source := flags.Arg(0)
 
-	data, err := readMetadata(*filename, runtime.stdin, runtime.reader)
+	data, err := readMetadata(*metadataFile, runtime.stdin, runtime.readFile)
 	if err != nil {
 		fmt.Fprintln(runtime.stderr, "Invalid metadata:", err)
 		return 1

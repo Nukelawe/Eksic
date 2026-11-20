@@ -18,18 +18,20 @@ const databaseFilename = "catalogue.sqlite3"
 var databaseSchema string
 
 // Init creates a catalogue database in an existing archive directory.
-// An existing database is never replaced. Success produces no output.
-func Init(archivePath string) (string, error) {
-	return "", initializeDatabase(archivePath, databaseSchema)
+// An existing database is never replaced.
+func Init(archivePath string) error {
+	return initializeDatabase(archivePath, databaseSchema)
+}
+
+func getDBPath(archivePath string) string {
+	return filepath.Join(archivePath, databaseFilename)
 }
 
 func initializeDatabase(archivePath, schema string) error {
 	archivePath, err := archiveDirectory(archivePath)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 
-	destination := filepath.Join(archivePath, databaseFilename)
+	destination := getDBPath(archivePath)
 	if _, err := os.Lstat(destination); err == nil {
 		return fmt.Errorf("database already exists: %w", os.ErrExist)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -38,24 +40,16 @@ func initializeDatabase(archivePath, schema string) error {
 
 	// Build the database privately before publishing it at its final path.
 	temporary, err := os.CreateTemp(archivePath, ".catalogue-init-*")
-	if err != nil {
-		return fmt.Errorf("create temporary database: %w", err)
-	}
+	if err != nil { return fmt.Errorf("create temporary database: %w", err) }
 	defer os.Remove(temporary.Name())
-	if err := temporary.Close(); err != nil {
-		return err
-	}
+	if err := temporary.Close(); err != nil { return err }
 
-	db, err := openDatabase(temporary.Name())
-	if err != nil {
-		return fmt.Errorf("open database: %w", err)
-	}
+	db, err := openDatabase(temporary.Name(), dbOpts{})
+	if err != nil { return fmt.Errorf("open database: %w", err) }
 	defer db.Close()
 
 	tx, err := db.Begin()
-	if err != nil {
-		return fmt.Errorf("begin database initialization: %w", err)
-	}
+	if err != nil { return fmt.Errorf("begin database initialization: %w", err) }
 	defer tx.Rollback()
 	if _, err := tx.Exec(schema); err != nil {
 		return fmt.Errorf("apply database schema: %w", err)
@@ -63,9 +57,7 @@ func initializeDatabase(archivePath, schema string) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit database initialization: %w", err)
 	}
-	if err := db.Close(); err != nil {
-		return fmt.Errorf("close database: %w", err)
-	}
+	if err := db.Close(); err != nil { return fmt.Errorf("close database: %w", err) }
 
 	// Unlike Rename, Link refuses to replace a concurrently created database.
 	if err := os.Link(temporary.Name(), destination); err != nil {
@@ -74,12 +66,24 @@ func initializeDatabase(archivePath, schema string) error {
 	return nil
 }
 
-// openDatabase opens an existing file and enables foreign keys on every connection.
+type dbOpts struct {
+	immediateTransactions bool
+}
+
+// openDatabase configures SQLite connections for an existing database file.
+// Foreign keys are enabled on every connection; opening is deferred until first use.
 // URI escaping keeps archive names containing '?' or '#' from becoming options.
-func openDatabase(path string) (*sql.DB, error) {
+func openDatabase(path string, options dbOpts) (*sql.DB, error) {
+	query := url.Values{}
+	query.Set("mode", "rw")
+	query.Set("_foreign_keys", "on")
+	if options.immediateTransactions {
+		query.Set("_txlock", "immediate")
+	}
 	uri := url.URL{
-		Scheme: "file", Path: path,
-		RawQuery: "mode=rw&_foreign_keys=on",
+		Scheme:   "file",
+		Path:     path,
+		RawQuery: query.Encode(),
 	}
 	return sql.Open("sqlite3", uri.String())
 }

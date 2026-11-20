@@ -14,39 +14,39 @@ func TestCLI(t *testing.T) {
 		args   []string
 		calls  []string
 		exit   int
-		errmsg string
+		stderr string
 	}
 	cases := []testCase{
 		{
 			name:   "Reject a missing subcommand",
 			exit:   2,
-			errmsg: "Usage: catalogue",
+			stderr: "Usage: catalogue",
 		}, {
 			name:   "Reject an unknown subcommand",
 			args:   []string{"unknown"},
 			exit:   2,
-			errmsg: "Unknown subcommand: unknown",
+			stderr: "Unknown subcommand: unknown",
 		}, {
 			name:   "Show global help",
 			args:   []string{"--help"},
-			errmsg: "Commands: ingest, search, init",
+			stderr: "Commands: ingest, search, init",
 		}, {
 			name:   "Reject ingestion without an archive",
 			args:   []string{"ingest", "photo.jpg"},
 			exit:   2,
-			errmsg: "An archive path is required",
+			stderr: "An archive path is required",
 		}, {
 			name:   "Show ingest help without an archive",
 			args:   []string{"ingest", "--help"},
-			errmsg: "--archive directory ingest",
+			stderr: "--archive directory ingest",
 		}, {
 			name:   "Show search help without an archive",
 			args:   []string{"search", "--help"},
-			errmsg: "--archive directory search",
+			stderr: "--archive directory search",
 		}, {
 			name:   "Show init help without an archive",
 			args:   []string{"init", "--help"},
-			errmsg: "--archive directory init",
+			stderr: "--archive directory init",
 		}, {
 			name:  "Dispatch subcommand ingestion",
 			args:  []string{"--archive", "/store", "ingest", "photo.jpg"},
@@ -69,12 +69,14 @@ func TestCLI(t *testing.T) {
 				stdin:  strings.NewReader(""),
 				stdout: &stdout,
 				stderr: &stderr,
-				reader: func(path string) ([]byte, error) {
+				readFile: func(path string) ([]byte, error) {
 					t.Fatalf("unexpected metadata read: %q", path)
 					return nil, nil
 				},
 				commands: subCommands{
-					ingest: func(source, archivePath, metadata string, symlink bool) (string, error) {
+					ingest: func(
+						source, archivePath, metadata string, symlink bool,
+					) (string, error) {
 						calls = append(calls, "ingest")
 						if source != "photo.jpg" || archivePath != "/store" ||
 							metadata != "{}" || symlink {
@@ -91,12 +93,12 @@ func TestCLI(t *testing.T) {
 						}
 						return "", nil
 					},
-					init: func(archivePath string) (string, error) {
+					init: func(archivePath string) error {
 						calls = append(calls, "init")
 						if archivePath != "/store" {
 							t.Errorf("init args: %q", archivePath)
 						}
-						return "", nil
+						return nil
 					},
 				},
 			}
@@ -107,11 +109,13 @@ func TestCLI(t *testing.T) {
 			if !slices.Equal(calls, test.calls) {
 				t.Errorf("subcommands called %q, expected %q", calls, test.calls)
 			}
-			checkCLIOutput(t, &stdout, &stderr, "", test.errmsg)
+			checkCLIOutput(t, &stdout, &stderr, "", test.stderr)
 		})
 	}
 }
 
+// checkCLIOutput matches each output stream against a regular expression.
+// An empty pattern requires that stream to be empty.
 func checkCLIOutput(
 	t *testing.T,
 	stdout, stderr *bytes.Buffer,

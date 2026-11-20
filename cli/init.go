@@ -1,8 +1,6 @@
 package cli
 
-import (
-	"fmt"
-)
+import "fmt"
 
 func runInit(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
@@ -18,12 +16,9 @@ func runInit(args []string, archivePath string, runtime cliRuntime) int {
 		return 2
 	}
 
-	output, err := runtime.commands.init(archivePath)
-
-	if err != nil {
+	if err := runtime.commands.init(archivePath); err != nil {
 		fmt.Fprintln(runtime.stderr, "Failed to initialize the database:", err)
 		return 1
 	}
-	fmt.Fprint(runtime.stdout, output)
 	return 0
 }

@@ -1,8 +1,6 @@
 package cli
 
-import (
-	"fmt"
-)
+import "fmt"
 
 func runSearch(args []string, archivePath string, runtime cliRuntime) int {
 	usage := "Usage: catalogue --archive directory search query"
@@ -19,7 +17,6 @@ func runSearch(args []string, archivePath string, runtime cliRuntime) int {
 	query := flags.Arg(0)
 
 	output, err := runtime.commands.search(query, archivePath)
-
 	if err != nil {
 		fmt.Fprintln(runtime.stderr, "Query failed:", err)
 		return 1

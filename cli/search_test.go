@@ -12,8 +12,8 @@ func TestRunSearch(t *testing.T) {
 		args    []string
 		archive string
 		exit    int
-		errmsg  string
-		outmsg  string
+		stderr  string
+		stdout  string
 		result  string
 		err     error
 		calls   int
@@ -23,36 +23,36 @@ func TestRunSearch(t *testing.T) {
 			name:    "Reject a missing query",
 			archive: "/store",
 			exit:    2,
-			errmsg:  "Usage:",
+			stderr:  "Usage:",
 		}, {
 			name:    "Reject multiple queries",
 			args:    []string{"holiday", "photos"},
 			archive: "/store",
 			exit:    2,
-			errmsg:  "Usage:",
+			stderr:  "Usage:",
 		}, {
 			name:   "Reject a missing archive",
 			args:   []string{"photos"},
 			exit:   2,
-			errmsg: "An archive path is required",
+			stderr: "An archive path is required",
 		}, {
 			name:   "Show help without an archive",
 			args:   []string{"--help"},
-			errmsg: "Usage:",
+			stderr: "Usage:",
 		}, {
 			name:    "Announce failure",
 			args:    []string{"photos"},
 			archive: "/store",
 			exit:    1,
 			calls:   1,
-			errmsg:  "invalid JSON",
+			stderr:  "invalid JSON",
 			err:     errors.New("invalid JSON"),
 		}, {
 			name:    "Print output on success",
 			args:    []string{"photos"},
 			archive: "/store",
 			result:  "photo.png",
-			outmsg:  `^photo\.png$`,
+			stdout:  `^photo\.png$`,
 			calls:   1,
 		},
 	}
@@ -67,8 +67,8 @@ func TestRunSearch(t *testing.T) {
 					search: func(query, archivePath string) (string, error) {
 						calls++
 						if archivePath != "/store" || query != "photos" {
-							t.Errorf("search args: (%q, %q), expected: (\"photos\",\"/store\")",
-								query, archivePath)
+							t.Errorf("search args: (%q, %q), expected (%q, %q)",
+								query, archivePath, "photos", "/store")
 						}
 						return test.result, test.err
 					},
@@ -78,7 +78,7 @@ func TestRunSearch(t *testing.T) {
 			if exit != test.exit {
 				t.Errorf("exit %d, expected %d", exit, test.exit)
 			}
-			checkCLIOutput(t, &stdout, &stderr, test.outmsg, test.errmsg)
+			checkCLIOutput(t, &stdout, &stderr, test.stdout, test.stderr)
 			if calls != test.calls {
 				t.Errorf("search called %d times, expected %d", calls, test.calls)
 			}

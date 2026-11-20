@@ -11,7 +11,7 @@ import (
 
 type ingestFunc func(source, archivePath, metadata string, symlink bool) (string, error)
 type searchFunc func(query, archivePath string) (string, error)
-type initFunc func(archivePath string) (string, error)
+type initFunc func(archivePath string) error
 
 type subCommands struct {
 	ingest ingestFunc
@@ -23,17 +23,17 @@ type cliRuntime struct {
 	stdin    io.Reader
 	stdout   io.Writer
 	stderr   io.Writer
-	reader   fileReader
+	readFile fileReader
 	commands subCommands
 }
 
 // Run executes the CLI with the supplied arguments and returns its exit status.
 func Run(args []string) int {
 	runtime := cliRuntime{
-		stdin:  os.Stdin,
-		stdout: os.Stdout,
-		stderr: os.Stderr,
-		reader: os.ReadFile,
+		stdin:    os.Stdin,
+		stdout:   os.Stdout,
+		stderr:   os.Stderr,
+		readFile: os.ReadFile,
 		commands: subCommands{
 			ingest: archive.Ingest,
 			search: archive.Search,
@@ -84,8 +84,8 @@ func makeFlagSet(name, usage string, output io.Writer) *flag.FlagSet {
 	return flags
 }
 
-func parseFlags(f *flag.FlagSet, args []string) (exit int, stop bool) {
-	err := f.Parse(args)
+func parseFlags(flags *flag.FlagSet, args []string) (exit int, stop bool) {
+	err := flags.Parse(args)
 	if err == nil {
 		return 0, false
 	}
@@ -95,12 +95,15 @@ func parseFlags(f *flag.FlagSet, args []string) (exit int, stop bool) {
 	return 2, true
 }
 
-func parseSubFlags(f *flag.FlagSet, args []string, archivePath string) (exit int, stop bool) {
-	if exit, stop := parseFlags(f, args); stop {
+// Parse help before requiring an archive, so each subcommand can explain its usage.
+func parseSubFlags(
+	flags *flag.FlagSet, args []string, archivePath string,
+) (exit int, stop bool) {
+	if exit, stop := parseFlags(flags, args); stop {
 		return exit, true
 	}
 	if archivePath == "" {
-		fmt.Fprintln(f.Output(),
+		fmt.Fprintln(flags.Output(),
 			"An archive path is required: specify --archive before the subcommand")
 		return 2, true
 	}

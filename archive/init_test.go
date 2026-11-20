@@ -11,24 +11,17 @@ import (
 
 func TestInit(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "Personal archive ?#%")
-	if err := os.Mkdir(archivePath, 0700); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.Mkdir(archivePath, 0700); err != nil { t.Fatal(err) }
 
-	output, err := Init(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if output != "" {
-		t.Errorf("output %q, expected no output", output)
-	}
-	checkArchiveEntries(t, archivePath, []string{databaseFilename})
+	if err := Init(archivePath); err != nil { t.Fatal(err) }
+
+	t.Run("Publishes only the database file", func(t *testing.T) {
+		checkArchiveEntries(t, archivePath, []string{databaseFilename})
+	})
 
 	// Query the published database, after Init has closed its own connection.
-	db, err := openDatabase(filepath.Join(archivePath, databaseFilename))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, err := openDatabase(filepath.Join(archivePath, databaseFilename), dbOpts{})
+	if err != nil { t.Fatal(err) }
 	defer db.Close()
 
 	cases := []struct {
@@ -37,18 +30,18 @@ func TestInit(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "Create all catalogue tables",
+			name: "Creates all catalogue tables",
 			kind: "table",
 			want: []string{
 				"fields", "file_tags", "files", "tag_fields",
 				"tagged_file_fields", "tags",
 			},
 		}, {
-			name: "Create all catalogue indexes",
+			name: "Creates all catalogue indexes",
 			kind: "index",
 			want: []string{
-				"idx_field_value", "idx_filename", "idx_filesize",
-				"idx_filetype", "idx_tag_name",
+				"idx_field_value", "idx_file_sha256", "idx_filename",
+				"idx_filesize", "idx_filetype", "idx_tag_name",
 			},
 		},
 	}
@@ -58,30 +51,28 @@ func TestInit(t *testing.T) {
 				SELECT name FROM sqlite_schema
 				WHERE type = ? AND sql IS NOT NULL ORDER BY name
 			`, test.kind)
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			defer rows.Close()
 			var names []string
 			for rows.Next() {
 				var name string
-				if err := rows.Scan(&name); err != nil {
-					t.Fatal(err)
-				}
+				if err := rows.Scan(&name); err != nil { t.Fatal(err) }
 				names = append(names, name)
 			}
-			// check for errors iterating with rows.Next()
-			if err := rows.Err(); err != nil {
-				t.Fatal(err)
-			}
+			// Scan checks each row; Err also catches failures while advancing rows.
+			if err := rows.Err(); err != nil { t.Fatal(err) }
 			if !slices.Equal(names, test.want) {
 				t.Errorf("schema objects %q, expected %q",
 					names, test.want)
 			}
 		})
 	}
-	t.Run("Enable foreign key enforcement", func(t *testing.T) {
-		_, err := db.Exec(
+	t.Run("Enables foreign key enforcement", func(t *testing.T) {
+		// Roll back the probe even if a regression allows the invalid assignment.
+		tx, err := db.Begin()
+		if err != nil { t.Fatal(err) }
+		defer tx.Rollback()
+		_, err = tx.Exec(
 			"INSERT INTO file_tags (file_id, tag_id) VALUES (1, 1)",
 		)
 		if err == nil {
@@ -93,9 +84,7 @@ func TestInit(t *testing.T) {
 func TestInitRejectsInvalidArchive(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "file")
-	if err := os.WriteFile(file, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(file, nil, 0600); err != nil { t.Fatal(err) }
 	cases := []struct {
 		name    string
 		archive string
@@ -116,7 +105,7 @@ func TestInitRejectsInvalidArchive(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := Init(test.archive)
+			err := Init(test.archive)
 			if err == nil || !strings.Contains(err.Error(), test.message) {
 				t.Fatalf("error %v, expected %q", err, test.message)
 			}
@@ -127,21 +116,15 @@ func TestInitRejectsInvalidArchive(t *testing.T) {
 
 func TestInitPreservesExistingDatabase(t *testing.T) {
 	archivePath := t.TempDir()
-	if _, err := Init(archivePath); err != nil {
-		t.Fatal(err)
-	}
+	if err := Init(archivePath); err != nil { t.Fatal(err) }
 	path := filepath.Join(archivePath, databaseFilename)
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Init(archivePath); !errors.Is(err, os.ErrExist) {
+	if err != nil { t.Fatal(err) }
+	if err := Init(archivePath); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("error %v, expected an existing database error", err)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	if !slices.Equal(before, after) {
 		t.Error("initialization modified the existing database")
 	}
@@ -174,20 +157,14 @@ func TestInitPreservesExistingPath(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			archivePath := t.TempDir()
 			path := filepath.Join(archivePath, databaseFilename)
-			if err := test.setup(path); err != nil {
-				t.Fatal(err)
-			}
+			if err := test.setup(path); err != nil { t.Fatal(err) }
 			before, err := os.Lstat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := Init(archivePath); !errors.Is(err, os.ErrExist) {
+			if err != nil { t.Fatal(err) }
+			if err := Init(archivePath); !errors.Is(err, os.ErrExist) {
 				t.Fatalf("error %v, expected an existing path error", err)
 			}
 			after, err := os.Lstat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			if !os.SameFile(before, after) {
 				t.Error("initialization replaced the existing path")
 			}
@@ -211,18 +188,14 @@ func TestInitCleansUpAfterSchemaFailure(t *testing.T) {
 	checkArchiveEntries(t, archivePath, []string{"keep"})
 
 	// A failed attempt must not prevent subsequent initialization.
-	if _, err := Init(archivePath); err != nil {
-		t.Fatal(err)
-	}
+	if err := Init(archivePath); err != nil { t.Fatal(err) }
 	checkArchiveEntries(t, archivePath, []string{databaseFilename, "keep"})
 }
 
 func checkArchiveEntries(t *testing.T, archivePath string, want []string) {
 	t.Helper()
 	entries, err := os.ReadDir(archivePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	var names []string
 	for _, entry := range entries {
 		names = append(names, entry.Name())

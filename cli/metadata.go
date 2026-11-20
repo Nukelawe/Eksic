@@ -22,9 +22,7 @@ func readMetadata(
 	var err error
 	if filename == "-" {
 		data, err = io.ReadAll(stdin)
-		if err != nil {
-			return nil, fmt.Errorf("read metadata from stdin: %w", err)
-		}
+		if err != nil { return nil, fmt.Errorf("read metadata from stdin: %w", err) }
 	} else {
 		data, err = readFile(filename)
 		if err != nil {

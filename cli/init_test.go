@@ -12,9 +12,7 @@ func TestRunInit(t *testing.T) {
 		args    []string
 		archive string
 		exit    int
-		errmsg  string
-		outmsg  string
-		result  string
+		stderr  string
 		err     error
 		calls   int
 	}
@@ -24,31 +22,29 @@ func TestRunInit(t *testing.T) {
 			args:    []string{"argument"},
 			archive: "/store",
 			exit:    2,
-			errmsg:  "Usage:",
+			stderr:  "Usage:",
 		}, {
 			name:   "Reject a missing archive",
 			args:   []string{},
 			exit:   2,
-			errmsg: "An archive path is required",
+			stderr: "An archive path is required",
 		}, {
 			name:   "Show help without an archive",
 			args:   []string{"--help"},
-			errmsg: "Usage:",
+			stderr: "Usage:",
 		}, {
 			name:    "Announce failure",
 			args:    []string{},
 			archive: "/store",
 			exit:    1,
 			calls:   1,
-			errmsg:  "permission denied",
+			stderr:  "permission denied",
 			err:     errors.New("permission denied"),
 		}, {
-			name:    "Print output on success",
+			name:    "Initialize the archive successfully",
 			args:    []string{},
 			archive: "/store",
 			calls:   1,
-			result:  "success",
-			outmsg:  `^success$`,
 		},
 	}
 	for _, test := range cases {
@@ -59,12 +55,12 @@ func TestRunInit(t *testing.T) {
 				stdout: &stdout,
 				stderr: &stderr,
 				commands: subCommands{
-					init: func(archivePath string) (string, error) {
+					init: func(archivePath string) error {
 						calls++
 						if archivePath != "/store" {
 							t.Errorf("init args: %q", archivePath)
 						}
-						return test.result, test.err
+						return test.err
 					},
 				},
 			}
@@ -72,7 +68,7 @@ func TestRunInit(t *testing.T) {
 			if exit != test.exit {
 				t.Errorf("exit %d, expected %d", exit, test.exit)
 			}
-			checkCLIOutput(t, &stdout, &stderr, test.outmsg, test.errmsg)
+			checkCLIOutput(t, &stdout, &stderr, "", test.stderr)
 			if calls != test.calls {
 				t.Errorf("init called %d times, expected %d", calls, test.calls)
 			}
