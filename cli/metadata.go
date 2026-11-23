@@ -22,16 +22,18 @@ func readMetadata(
 	var err error
 	if filename == "-" {
 		data, err = io.ReadAll(stdin)
-		if err != nil { return nil, fmt.Errorf("read metadata from stdin: %w", err) }
+		if err != nil {
+			return nil, fmt.Errorf("reading metadata from stdin: %w", err)
+		}
 	} else {
 		data, err = readFile(filename)
 		if err != nil {
-			return nil, fmt.Errorf("read metadata file %q: %w", filename, err)
+			return nil, fmt.Errorf("reading metadata file %q: %w", filename, err)
 		}
 	}
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {
-		return nil, fmt.Errorf("expected a JSON object: %w", err)
+		return nil, fmt.Errorf("decoding metadata as a JSON object: %w", err)
 	}
 	if object == nil {
 		return nil, fmt.Errorf("metadata must be a JSON object, not null")

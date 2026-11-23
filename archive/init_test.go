@@ -157,17 +157,17 @@ func TestInitPreservesExistingPath(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			archivePath := t.TempDir()
 			path := filepath.Join(archivePath, databaseFilename)
-			if err := test.setup(path); err != nil { t.Fatal(err) }
+			if err := test.setup(path); err != nil {
+				t.Fatal(err)
+			}
 			before, err := os.Lstat(path)
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := Init(archivePath); !errors.Is(err, os.ErrExist) {
 				t.Fatalf("error %v, expected an existing path error", err)
 			}
-			after, err := os.Lstat(path)
-			if err != nil { t.Fatal(err) }
-			if !os.SameFile(before, after) {
-				t.Error("initialization replaced the existing path")
-			}
+			checkSameFile(t, path, before)
 			checkArchiveEntries(t, archivePath, []string{databaseFilename})
 		})
 	}
@@ -182,7 +182,7 @@ func TestInitCleansUpAfterSchemaFailure(t *testing.T) {
 		CREATE TABLE partial (id INTEGER PRIMARY KEY);
 		INVALID SQL;
 	`)
-	if err == nil || !strings.Contains(err.Error(), "apply database schema") {
+	if err == nil || !strings.Contains(err.Error(), "applying database schema") {
 		t.Fatalf("error %v, expected a schema error", err)
 	}
 	checkArchiveEntries(t, archivePath, []string{"keep"})

@@ -18,9 +18,12 @@ func runSearch(args []string, archivePath string, runtime cliRuntime) int {
 
 	output, err := runtime.commands.search(query, archivePath)
 	if err != nil {
-		fmt.Fprintln(runtime.stderr, "Query failed:", err)
+		fmt.Fprintln(runtime.stderr, "Running search query:", err)
 		return 1
 	}
-	fmt.Fprint(runtime.stdout, output)
+	if _, err := fmt.Fprint(runtime.stdout, output); err != nil {
+		fmt.Fprintln(runtime.stderr, "Writing search results:", err)
+		return 1
+	}
 	return 0
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"catalogue/archive"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ func TestCLI(t *testing.T) {
 		args   []string
 		calls  []string
 		exit   int
+		stdout string
 		stderr string
 	}
 	cases := []testCase{
@@ -48,9 +50,10 @@ func TestCLI(t *testing.T) {
 			args:   []string{"init", "--help"},
 			stderr: "--archive directory init",
 		}, {
-			name:  "Dispatch subcommand ingestion",
-			args:  []string{"--archive", "/store", "ingest", "photo.jpg"},
-			calls: []string{"ingest"},
+			name:   "Dispatch subcommand ingestion",
+			args:   []string{"--archive", "/store", "ingest", "photo.jpg"},
+			calls:  []string{"ingest"},
+			stdout: ".+",
 		}, {
 			name:  "Dispatch subcommand search",
 			args:  []string{"--archive", "/store", "search", "holiday"},
@@ -76,7 +79,7 @@ func TestCLI(t *testing.T) {
 				commands: subCommands{
 					ingest: func(
 						source, archivePath, metadata string, symlink bool,
-					) (string, error) {
+					) (archive.IngestResult, error) {
 						calls = append(calls, "ingest")
 						if source != "photo.jpg" || archivePath != "/store" ||
 							metadata != "{}" || symlink {
@@ -84,7 +87,7 @@ func TestCLI(t *testing.T) {
 								source, archivePath,
 								metadata, symlink)
 						}
-						return "", nil
+						return archive.IngestResult{Path: "stored/photo"}, nil
 					},
 					search: func(query, archivePath string) (string, error) {
 						calls = append(calls, "search")
@@ -109,7 +112,7 @@ func TestCLI(t *testing.T) {
 			if !slices.Equal(calls, test.calls) {
 				t.Errorf("subcommands called %q, expected %q", calls, test.calls)
 			}
-			checkCLIOutput(t, &stdout, &stderr, "", test.stderr)
+			checkCLIOutput(t, &stdout, &stderr, test.stdout, test.stderr)
 		})
 	}
 }

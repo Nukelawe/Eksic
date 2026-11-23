@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"catalogue/archive"
 	"errors"
 	"strings"
 	"testing"
@@ -50,9 +51,9 @@ func TestRunIngestArguments(t *testing.T) {
 				},
 				commands: subCommands{ingest: func(
 					source, archivePath, metadata string, symlink bool,
-				) (string, error) {
+				) (archive.IngestResult, error) {
 					t.Fatal("must not call ingestion")
-					return "", nil
+					return archive.IngestResult{Path: "stored/photo"}, nil
 				}},
 			}
 
@@ -94,7 +95,7 @@ func TestRunIngestOptions(t *testing.T) {
 				},
 				commands: subCommands{ingest: func(
 					source, archivePath, metadata string, symlink bool,
-				) (string, error) {
+				) (archive.IngestResult, error) {
 					calls++
 					if source != "photo.jpg" { t.Errorf("unexpected source %q", source) }
 					if archivePath != "/store" { t.Errorf("unexpected archive %q", archivePath) }
@@ -102,14 +103,14 @@ func TestRunIngestOptions(t *testing.T) {
 					if symlink != test.symlink {
 						t.Errorf("symlink %t, expected %t", symlink, test.symlink)
 					}
-					return "", nil
+					return archive.IngestResult{Path: "stored/photo"}, nil
 				}},
 			}
 
 			exit := runIngest(test.args, "/store", runtime)
 			if exit != 0 { t.Errorf("exit %d, expected 0", exit) }
 			if calls != 1 { t.Errorf("ingestion called %d times, expected 1", calls) }
-			checkCLIOutput(t, &stdout, &stderr, "", "")
+			checkCLIOutput(t, &stdout, &stderr, ".+", "")
 		})
 	}
 }
@@ -129,12 +130,12 @@ func TestRunIngestMetadataInput(t *testing.T) {
 			},
 			commands: subCommands{ingest: func(
 				source, archivePath, metadata string, symlink bool,
-			) (string, error) {
+			) (archive.IngestResult, error) {
 				calls++
 				if metadata != contents {
 					t.Errorf("metadata %q, expected %q", metadata, contents)
 				}
-				return "", nil
+				return archive.IngestResult{Path: "stored/photo"}, nil
 			}},
 		}
 
@@ -143,7 +144,7 @@ func TestRunIngestMetadataInput(t *testing.T) {
 		if exit != 0 { t.Errorf("exit %d, expected 0", exit) }
 		if reads != 1 { t.Errorf("metadata read %d times, expected 1", reads) }
 		if calls != 1 { t.Errorf("ingestion called %d times, expected 1", calls) }
-		checkCLIOutput(t, &stdout, &stderr, "", "")
+		checkCLIOutput(t, &stdout, &stderr, ".+", "")
 	})
 
 	t.Run("Standard input metadata reaches ingestion", func(t *testing.T) {
@@ -160,12 +161,12 @@ func TestRunIngestMetadataInput(t *testing.T) {
 			},
 			commands: subCommands{ingest: func(
 				source, archivePath, metadata string, symlink bool,
-			) (string, error) {
+			) (archive.IngestResult, error) {
 				calls++
 				if metadata != contents {
 					t.Errorf("metadata %q, expected %q", metadata, contents)
 				}
-				return "", nil
+				return archive.IngestResult{Path: "stored/photo"}, nil
 			}},
 		}
 
@@ -173,7 +174,7 @@ func TestRunIngestMetadataInput(t *testing.T) {
 		exit := runIngest(args, "/store", runtime)
 		if exit != 0 { t.Errorf("exit %d, expected 0", exit) }
 		if calls != 1 { t.Errorf("ingestion called %d times, expected 1", calls) }
-		checkCLIOutput(t, &stdout, &stderr, "", "")
+		checkCLIOutput(t, &stdout, &stderr, ".+", "")
 	})
 }
 
@@ -191,9 +192,9 @@ func TestRunIngestMetadataErrors(t *testing.T) {
 			},
 			commands: subCommands{ingest: func(
 				source, archivePath, metadata string, symlink bool,
-			) (string, error) {
+			) (archive.IngestResult, error) {
 				t.Fatal("must not ingest after a metadata read failure")
-				return "", nil
+				return archive.IngestResult{Path: "stored/photo"}, nil
 			}},
 		}
 
@@ -216,36 +217,45 @@ func TestRunIngestMetadataErrors(t *testing.T) {
 			},
 			commands: subCommands{ingest: func(
 				source, archivePath, metadata string, symlink bool,
-			) (string, error) {
+			) (archive.IngestResult, error) {
 				t.Fatal("must not ingest invalid metadata")
-				return "", nil
+				return archive.IngestResult{Path: "stored/photo"}, nil
 			}},
 		}
 
 		args := []string{"--metadata", "-", "photo.jpg"}
 		exit := runIngest(args, "/store", runtime)
 		if exit != 1 { t.Errorf("exit %d, expected 1", exit) }
-		checkCLIOutput(t, &stdout, &stderr, "", "Invalid metadata")
+		checkCLIOutput(t, &stdout, &stderr, "", "Loading metadata")
 	})
 }
 
 func TestRunIngestResults(t *testing.T) {
 	cases := []struct {
 		name   string
-		result string
+		result archive.IngestResult
 		err    error
 		exit   int
 		stdout string
 		stderr string
 	}{
 		{
-			name:   "Print the ingestion result to stdout",
-			result: "/store/photo.jpg",
-			stdout: `^/store/photo\.jpg$`,
+			name:   "Print a new ingestion as JSON",
+			result: archive.IngestResult{Path: "stored/photo"},
+			stdout: `^\{"path":"stored/photo","duplicate":false\}\n$`,
 		}, {
-			name: "Successful ingestion can produce no output",
+			name:   "Print a reused duplicate in the same JSON format",
+			result: archive.IngestResult{Path: "stored/photo", Duplicate: true},
+			stdout: `^\{"path":"stored/photo","duplicate":true\}\n$`,
 		}, {
-			name:   "Report an ingestion failure on stderr",
+			name: "Print recovery of a missing database record",
+			result: archive.IngestResult{
+				Path: "stored/photo", Duplicate: true, Recovered: true,
+			},
+			stdout: `^\{"path":"stored/photo","duplicate":true,"recovered":true\}\n$`,
+		}, {
+			name:   "Report an ingestion failure without printing a result",
+			result: archive.IngestResult{Path: "unconfirmed/file"},
 			err:    errors.New("disk full"),
 			exit:   1,
 			stderr: "disk full",
@@ -260,7 +270,7 @@ func TestRunIngestResults(t *testing.T) {
 				stderr: &stderr,
 				commands: subCommands{ingest: func(
 					source, archivePath, metadata string, symlink bool,
-				) (string, error) {
+				) (archive.IngestResult, error) {
 					calls++
 					return test.result, test.err
 				}},
@@ -273,3 +283,27 @@ func TestRunIngestResults(t *testing.T) {
 		})
 	}
 }
+
+func TestRunIngestOutputFailure(t *testing.T) {
+	var stderr bytes.Buffer
+	runtime := cliRuntime{
+		stdout: writerFunc(func(data []byte) (int, error) {
+			return 0, errors.New("output failed")
+		}),
+		stderr: &stderr,
+		commands: subCommands{ingest: func(
+			source, archivePath, metadata string, symlink bool,
+		) (archive.IngestResult, error) {
+			return archive.IngestResult{Path: "stored/photo"}, nil
+		}},
+	}
+
+	exit := runIngest([]string{"photo.jpg"}, "/store", runtime)
+	if exit != 1 { t.Errorf("exit %d, expected 1", exit) }
+	want := "Writing the result after successful ingestion: output failed\n"
+	if stderr.String() != want { t.Errorf("stderr %q, expected %q", stderr.String(), want) }
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (write writerFunc) Write(data []byte) (int, error) { return write(data) }

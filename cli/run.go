@@ -9,7 +9,9 @@ import (
 	"os"
 )
 
-type ingestFunc func(source, archivePath, metadata string, symlink bool) (string, error)
+type ingestFunc func(
+	source, archivePath, metadata string, symlink bool,
+) (archive.IngestResult, error)
 type searchFunc func(query, archivePath string) (string, error)
 type initFunc func(archivePath string) error
 

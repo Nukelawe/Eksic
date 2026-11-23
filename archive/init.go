@@ -35,33 +35,43 @@ func initializeDatabase(archivePath, schema string) error {
 	if _, err := os.Lstat(destination); err == nil {
 		return fmt.Errorf("database already exists: %w", os.ErrExist)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("check database path: %w", err)
+		return fmt.Errorf("checking database path: %w", err)
 	}
 
 	// Build the database privately before publishing it at its final path.
 	temporary, err := os.CreateTemp(archivePath, ".catalogue-init-*")
-	if err != nil { return fmt.Errorf("create temporary database: %w", err) }
+	if err != nil {
+		return fmt.Errorf("creating temporary database: %w", err)
+	}
 	defer os.Remove(temporary.Name())
-	if err := temporary.Close(); err != nil { return err }
+	if err := temporary.Close(); err != nil {
+		return fmt.Errorf("closing temporary database file: %w", err)
+	}
 
 	db, err := openDatabase(temporary.Name(), dbOpts{})
-	if err != nil { return fmt.Errorf("open database: %w", err) }
+	if err != nil {
+		return fmt.Errorf("opening temporary database: %w", err)
+	}
 	defer db.Close()
 
 	tx, err := db.Begin()
-	if err != nil { return fmt.Errorf("begin database initialization: %w", err) }
+	if err != nil {
+		return fmt.Errorf("starting database initialization transaction: %w", err)
+	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(schema); err != nil {
-		return fmt.Errorf("apply database schema: %w", err)
+		return fmt.Errorf("applying database schema: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit database initialization: %w", err)
+		return fmt.Errorf("committing database initialization: %w", err)
 	}
-	if err := db.Close(); err != nil { return fmt.Errorf("close database: %w", err) }
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("closing temporary database: %w", err)
+	}
 
 	// Unlike Rename, Link refuses to replace a concurrently created database.
 	if err := os.Link(temporary.Name(), destination); err != nil {
-		return fmt.Errorf("publish database: %w", err)
+		return fmt.Errorf("publishing database: %w", err)
 	}
 	return nil
 }

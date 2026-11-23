@@ -32,7 +32,9 @@ const fileChangedMessage = "%q changed while reading; retry the import"
 // It detects common changes, but does not provide a filesystem snapshot.
 func checkUnchanged(file *os.File, before os.FileInfo) error {
 	after, err := file.Stat()
-	if err != nil { return err }
+	if err != nil {
+		return fmt.Errorf("checking whether %q changed: %w", file.Name(), err)
+	}
 	if before.Size() != after.Size() ||
 		!before.ModTime().Equal(after.ModTime()) {
 		return fmt.Errorf(fileChangedMessage, file.Name())
@@ -53,7 +55,7 @@ func copyAndHash(
 	hasher := sha256.New()
 	size, err = io.Copy(io.MultiWriter(destination, hasher), source)
 	if err != nil {
-		return "", size, fmt.Errorf("copy and hash %q: %w", source.Name(), err)
+		return "", size, fmt.Errorf("copying and hashing %q: %w", source.Name(), err)
 	}
 	if err := checkUnchanged(source, before); err != nil { return "", size, err }
 	if size != before.Size() {
@@ -78,11 +80,11 @@ func equalFiles(first, second *os.File) (bool, error) {
 	for {
 		firstCount, firstErr := io.ReadFull(first, firstBuffer[:])
 		if firstErr != nil && firstErr != io.EOF && firstErr != io.ErrUnexpectedEOF {
-			return false, fmt.Errorf("read %q: %w", first.Name(), firstErr)
+			return false, fmt.Errorf("reading %q: %w", first.Name(), firstErr)
 		}
 		secondCount, secondErr := io.ReadFull(second, secondBuffer[:])
 		if secondErr != nil && secondErr != io.EOF && secondErr != io.ErrUnexpectedEOF {
-			return false, fmt.Errorf("read %q: %w", second.Name(), secondErr)
+			return false, fmt.Errorf("reading %q: %w", second.Name(), secondErr)
 		}
 		if !bytes.Equal(firstBuffer[:firstCount], secondBuffer[:secondCount]) {
 			equal = false

@@ -29,9 +29,14 @@ func TestStageFile(t *testing.T) {
 			source := makeTestFile(t, test.content)
 			info, err := source.Stat()
 			if err != nil { t.Fatal(err) }
-			directory := filepath.Join("incoming", "batch")
+			existingDirs := []string{"existing1", "existing2"}
+			newDirs := []string{"new1", "new2"}
+			allDirs := append(existingDirs, newDirs...)
+			existingDirPath := filepath.Join(root, filepath.Join(existingDirs...))
+			if err := os.MkdirAll(existingDirPath, 0700); err != nil { t.Fatal(err) }
+			directory := filepath.Join(filepath.Join(allDirs...))
 
-			staged, err := stageFile(source, root, directory)
+			staged, createdDirs, err := stageFile(source, root, directory)
 			if err != nil { t.Fatal(err) }
 			t.Cleanup(func() { os.Remove(staged.Path) })
 
@@ -51,6 +56,16 @@ func TestStageFile(t *testing.T) {
 					t.Errorf("staged file is in the wrong directory: %q", staged.Path)
 				}
 				checkArchiveEntries(t, wantDirectory, []string{filepath.Base(staged.Path)})
+			})
+
+			t.Run("Reports created directories in creation order", func(t *testing.T) {
+				wantedDirs := []string{
+					filepath.Join(existingDirPath, "new1"),
+					filepath.Join(existingDirPath, "new1", "new2"),
+				}
+				if !slices.Equal(createdDirs, wantedDirs) {
+					t.Errorf("created directories %q, expected %q", createdDirs, wantedDirs)
+				}
 			})
 
 			t.Run("Copies the original file contents", func(t *testing.T) {
@@ -74,40 +89,21 @@ func TestStageFile(t *testing.T) {
 	}
 }
 
-func TestStageFileFailure(t *testing.T) {
-	cases := []struct {
-		name     string
-		existing int // Directory levels present before staging.
-	}{
-		{name: "Remove new directories after a source read failure"},
-		{name: "Preserve an existing parent directory", existing: 1},
-		{name: "Preserve two existing directory levels", existing: 2},
-		{name: "Preserve all existing directories", existing: 3},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			parts := []string{"incoming", "batch", "selected"}
-			parent := root
-			for _, part := range parts[:test.existing] {
-				parent = filepath.Join(parent, part)
-				if err := os.Mkdir(parent, 0700); err != nil { t.Fatal(err) }
-			}
-			before := archiveTree(t, root)
-			source := makeTestFile(t, "content")
-			if err := source.Close(); err != nil { t.Fatal(err) }
+func TestStageFileReportsCreatedPathsOnSourceFailure(t *testing.T) {
+	root := t.TempDir()
+	source := makeTestFile(t, "content")
+	if err := source.Close(); err != nil { t.Fatal(err)}
 
-			staged, err := stageFile(source, root, filepath.Join(parts...))
-			if err == nil { t.Fatal("expected staging to fail") }
-			if staged.Path != "" {
-				t.Errorf("failed staging returned usable path %q", staged.Path)
-			}
-			after := archiveTree(t, root)
-			if !slices.Equal(before, after) {
-				t.Errorf("archive entries %q, expected %q", after, before)
-			}
-		})
+	directory := filepath.Join("2020", "11", "3")
+	staged, createdDirs, err := stageFile(source, root, directory)
+	if err == nil { t.Fatal("expected staging to fail") }
+
+	// Verify that the returned paths allow the caller to clean up.
+	if err := os.Remove(staged.Path); err != nil { t.Fatal(err) }
+	for i := len(createdDirs) - 1; i >= 0; i-- {
+		if err := os.Remove(createdDirs[i]); err != nil { t.Fatal(err) }
 	}
+	checkArchiveEntries(t, root, []string{})
 }
 
 func TestStageFileCreationFailure(t *testing.T) {
@@ -119,7 +115,7 @@ func TestStageFileCreationFailure(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("keep"), 0600); err != nil { t.Fatal(err) }
 	before := archiveTree(t, root)
 
-	staged, err := stageFile(source, root, directory)
+	staged, _, err := stageFile(source, root, directory)
 
 	t.Run("Reports failure without a usable staged path", func(t *testing.T) {
 		if err == nil { t.Fatal("expected temporary file creation to fail") }

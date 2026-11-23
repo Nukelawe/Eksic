@@ -17,7 +17,7 @@ func runInit(args []string, archivePath string, runtime cliRuntime) int {
 	}
 
 	if err := runtime.commands.init(archivePath); err != nil {
-		fmt.Fprintln(runtime.stderr, "Failed to initialize the database:", err)
+		fmt.Fprintln(runtime.stderr, "Initializing the database:", err)
 		return 1
 	}
 	return 0

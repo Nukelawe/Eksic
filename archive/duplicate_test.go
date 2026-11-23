@@ -242,16 +242,3 @@ func createArchivedFile(t *testing.T, root, path, content string) {
 	if err := os.MkdirAll(filepath.Dir(absolute), 0700); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(absolute, []byte(content), 0600); err != nil { t.Fatal(err) }
 }
-
-func makeTestTransaction(t *testing.T) (string, *sql.Tx) {
-	t.Helper()
-	root := t.TempDir()
-	if err := Init(root); err != nil { t.Fatal(err) }
-	db, err := openDatabase(getDBPath(root), dbOpts{immediateTransactions: true})
-	if err != nil { t.Fatal(err) }
-	t.Cleanup(func() { db.Close() })
-	tx, err := db.Begin()
-	if err != nil { t.Fatal(err) }
-	t.Cleanup(func() { tx.Rollback() })
-	return root, tx
-}
