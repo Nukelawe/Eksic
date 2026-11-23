@@ -170,7 +170,7 @@ func TestIngestReusesPublishedFileWithoutRecord(t *testing.T) {
 	defer archived.Close()
 	beforeFiles := archiveTree(t, root)
 
-	executeSQL(t, root, "DELETE FROM files")
+	executeSQL(t, root, "DELETE FROM archive_files")
 
 	beforeRetry := time.Now().UTC()
 	retry, err := Ingest(source.Name(), root, "{}", false)
@@ -244,7 +244,7 @@ func TestIngestPreservesPublishedFileOnRecoveryFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			executeSQL(t, root, "DELETE FROM files")
+			executeSQL(t, root, "DELETE FROM archive_files")
 			if test.failCommit {
 				executeSQL(t, root, failIngestCommitSQL)
 			}
@@ -293,7 +293,7 @@ func TestIngestRejectsMetadataInsert(t *testing.T) {
 	}
 	executeSQL(t, root, `
 		CREATE TRIGGER fail_metadata_insert
-		BEFORE INSERT ON files
+		BEFORE INSERT ON archive_files
 		BEGIN
 			SELECT RAISE(ABORT, 'metadata insertion failed');
 		END;
@@ -319,11 +319,11 @@ func TestIngestRejectsMetadataInsert(t *testing.T) {
 
 const failIngestCommitSQL = `
 		CREATE TABLE commit_failure (
-			file_id INTEGER REFERENCES files(id)
+			file_id INTEGER REFERENCES archive_files(id)
 				DEFERRABLE INITIALLY DEFERRED
 		);
 		CREATE TRIGGER fail_ingest_commit
-		AFTER INSERT ON files
+		AFTER INSERT ON archive_files
 		BEGIN
 			INSERT INTO commit_failure (file_id) VALUES (-1);
 		END;

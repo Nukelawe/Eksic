@@ -33,9 +33,13 @@ func TestInit(t *testing.T) {
 			name: "Creates all catalogue tables",
 			kind: "table",
 			want: []string{
-				"fields", "file_tags", "files", "tag_fields",
+				"archive_files", "fields", "file_tags", "tag_fields",
 				"tagged_file_fields", "tags",
 			},
+		}, {
+			name: "Creates the ready files view",
+			kind: "view",
+			want: []string{"files"},
 		}, {
 			name: "Creates all catalogue indexes",
 			kind: "index",

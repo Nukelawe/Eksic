@@ -182,9 +182,9 @@ func publishFile(stagedPath, publishedPath string) (created bool, err error) {
 // saveMetadata inserts file metadata using the caller's transaction.
 func saveMetadata(data fileMetadata, tx *sql.Tx) error {
 	_, err := tx.Exec(`
-		INSERT INTO files (
-			path, filename, mime_type, size_bytes, archival_time, sha256
-		) VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO archive_files (
+			path, filename, mime_type, size_bytes, archival_time, sha256, state
+		) VALUES (?, ?, ?, ?, ?, ?, 'ready')
 	`, data.Path, data.Filename, data.MimeType, data.SizeBytes,
 		data.ArchivalTime.UTC().Format(time.RFC3339Nano), data.Sha256)
 	if err != nil {
@@ -282,7 +282,7 @@ func detectMIME(path string) (string, error) {
 }
 
 type duplicateFile struct {
-	ID   int64  // Primary key in the files table.
+	ID   int64  // Primary key in archive_files.
 	Path string // Relative to the archive root.
 }
 

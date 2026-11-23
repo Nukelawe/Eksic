@@ -225,9 +225,9 @@ func insertCandidateRecord(
 	t.Helper()
 	checksum := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
 	result, err := tx.Exec(`
-		INSERT INTO files (
-			path, filename, mime_type, size_bytes, archival_time, sha256
-		) VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO archive_files (
+			path, filename, mime_type, size_bytes, archival_time, sha256, state
+		) VALUES (?, ?, ?, ?, ?, ?, 'ready')
 	`, path, filepath.Base(path), "text/plain", len(content),
 		"2024-01-01T00:00:00Z", checksum)
 	if err != nil { t.Fatal(err) }
