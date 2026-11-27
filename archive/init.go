@@ -77,6 +77,7 @@ func initializeDatabase(archivePath, schema string) error {
 }
 
 type dbOpts struct {
+	readOnly              bool
 	immediateTransactions bool
 }
 
@@ -88,7 +89,11 @@ func openDatabase(path string, options dbOpts) (*sql.DB, error) {
 		return nil, err
 	}
 	query := url.Values{}
-	query.Set("mode", "rw")
+	if options.readOnly {
+		query.Set("mode", "ro")
+	} else {
+		query.Set("mode", "rw")
+	}
 	query.Set("_foreign_keys", "on")
 	// In DELETE journal mode, sync the database directory after removing the journal.
 	query.Set("_synchronous", "EXTRA")

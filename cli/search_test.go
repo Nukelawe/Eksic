@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"catalogue/archive"
 	"bytes"
 	"errors"
 	"testing"
@@ -64,13 +65,15 @@ func TestRunSearch(t *testing.T) {
 				stdout: &stdout,
 				stderr: &stderr,
 				commands: subCommands{
-					search: func(query, archivePath string) (string, error) {
+					search: func(
+						query, archivePath string, _ archive.PendingPolicy,
+					) (string, error, error) {
 						calls++
 						if archivePath != "/store" || query != "photos" {
 							t.Errorf("search args: (%q, %q), expected (%q, %q)",
 								query, archivePath, "photos", "/store")
 						}
-						return test.result, test.err
+						return test.result, nil, test.err
 					},
 				},
 			}

@@ -10,15 +10,19 @@ import (
 )
 
 type ingestFunc func(
-	source, archivePath, metadata string, symlink bool,
+	source, archivePath, metadata string, symlink bool, policy archive.PendingPolicy,
 ) (archive.IngestResult, error)
-type searchFunc func(query, archivePath string) (string, error)
+type searchFunc func(
+	query, archivePath string, policy archive.PendingPolicy,
+) (output string, warning, err error)
 type initFunc func(archivePath string) error
+type recoverFunc func(archivePath string) (warning, err error)
 
 type subCommands struct {
-	ingest ingestFunc
-	search searchFunc
-	init   initFunc
+	ingest  ingestFunc
+	search  searchFunc
+	init    initFunc
+	recover recoverFunc
 }
 
 type cliRuntime struct {
@@ -37,9 +41,10 @@ func Run(args []string) int {
 		stderr:   os.Stderr,
 		readFile: os.ReadFile,
 		commands: subCommands{
-			ingest: archive.Ingest,
-			search: archive.Search,
-			init:   archive.Init,
+			ingest:  archive.IngestWithPendingPolicy,
+			search:  archive.SearchWithPendingPolicy,
+			init:    archive.Init,
+			recover: archive.Recover,
 		},
 	}
 	return runCLI(args, runtime)
@@ -48,7 +53,7 @@ func Run(args []string) int {
 func runCLI(args []string, runtime cliRuntime) int {
 	usage :=
 		"Usage: catalogue --archive directory command [options]\n" +
-			"Commands: ingest, search, init"
+			"Commands: ingest, search, init, recover"
 	flags := makeFlagSet("catalogue", usage, runtime.stderr)
 	archivePath := flags.String("archive", "",
 		"archive directory path; must already exist")
@@ -69,6 +74,8 @@ func runCLI(args []string, runtime cliRuntime) int {
 		return runSearch(args[1:], *archivePath, runtime)
 	case "init":
 		return runInit(args[1:], *archivePath, runtime)
+	case "recover":
+		return runRecover(args[1:], *archivePath, runtime)
 	default:
 		fmt.Fprintf(runtime.stderr, "Unknown subcommand: %s\n", args[0])
 		fmt.Fprintln(runtime.stderr, usage)

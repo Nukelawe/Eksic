@@ -42,10 +42,17 @@ const (
 
 // Ingest checks for duplicates, stages the file, and records its storage metadata.
 // A failed ingestion returns an error and no archive path.
-// Any staging cleanup failures are reported in the result's Warning field.
+// Pending records and staging cleanup failures are reported in Warning.
 // Classification metadata and symlink handling are not yet implemented.
 func Ingest(
 	sourcePath, archivePath, metadata string, symlink bool,
+) (IngestResult, error) {
+	return IngestWithPendingPolicy(sourcePath, archivePath, metadata, symlink, PendingWarn)
+}
+
+// IngestWithPendingPolicy archives a file using the requested pending-record policy.
+func IngestWithPendingPolicy(
+	sourcePath, archivePath, metadata string, symlink bool, policy PendingPolicy,
 ) (result IngestResult, err error) {
 	// TODO: parse metadata
 
@@ -64,6 +71,12 @@ func Ingest(
 		return result, err
 	}
 
+	lock, err := lockArchive(archivePath)
+	if err != nil {
+		return result, err
+	}
+	defer lock.Close()
+
 	// An immediate transaction reserves the database writer before staging begins.
 	dbPath := getDBPath(archivePath)
 	db, err := openDatabase(dbPath, dbOpts{immediateTransactions: true})
@@ -71,11 +84,19 @@ func Ingest(
 		return result, fmt.Errorf("opening the database: %w", err)
 	}
 	defer db.Close()
+
 	tx, err := db.Begin()
 	if err != nil {
 		return result, fmt.Errorf("starting ingestion transaction: %w", err)
 	}
 	defer tx.Rollback()
+	warning, err := checkPendingRecords(tx, policy)
+	if err != nil {
+		return result, err
+	}
+	if warning != nil {
+		defer func() { result.Warning = errors.Join(warning, result.Warning) }()
+	}
 	// TODO: validate metadata
 
 	// Reuse an existing file before creating a staged copy.
@@ -84,7 +105,6 @@ func Ingest(
 		return result, fmt.Errorf("checking for duplicates: %w", err)
 	}
 	if duplicate != nil {
-		// TODO: apply post-ingestion source handling.
 		return IngestResult{Path: duplicate.Path, Duplicate: true}, nil
 	}
 
@@ -135,6 +155,20 @@ func Ingest(
 	if err != nil { return result, fmt.Errorf("detecting MIME type: %w", err) }
 
 	stagingPath := filepath.Join(directory, filepath.Base(staged.Path))
+	var checksumPending bool
+	err = tx.QueryRow(`
+		SELECT EXISTS (
+			SELECT 1 FROM archive_files WHERE sha256 = ? AND state = 'pending'
+		)
+	`, fileData.Sha256).Scan(&checksumPending)
+	if err != nil {
+		return result, fmt.Errorf("checking for a pending checksum: %w", err)
+	}
+	if checksumPending {
+		return result, errors.New(
+			"source checksum is reserved by a pending record; run catalogue recover",
+		)
+	}
 	if err := insertPendingFile(fileData, stagingPath, tx); err != nil {
 		return result, err
 	}
@@ -168,10 +202,7 @@ func publishFile(stagedPath, publishedPath string) (bool, error) {
 		return false, linkErr
 	}
 
-	return linkErr == nil, errors.Join(
-		syncPath(publishedPath),
-		syncPath(filepath.Dir(publishedPath)),
-	)
+	return linkErr == nil, syncPublishedFile(publishedPath)
 }
 
 func verifyPublishedFile(stagedPath, publishedPath string) error {
@@ -281,6 +312,8 @@ type stagedFile struct {
 	Sha256    string
 }
 
+const stagingPrefix = ".staging-"
+
 // stageFile copies source into directory relative to an existing archive root.
 // It returns a durable temporary file's path, byte count, and checksum.
 // Returns a list of directories created during staging, in creation order.
@@ -310,7 +343,7 @@ func stageFile(source *os.File, archivePath, directory string,
 		}
 	}
 
-	staged, err := os.CreateTemp(stagingDir, ".filing-*")
+	staged, err := os.CreateTemp(stagingDir, stagingPrefix+"*")
 	if err != nil {
 		return data, newDirs, err
 	}

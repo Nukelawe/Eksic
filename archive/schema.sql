@@ -3,9 +3,16 @@ CREATE TABLE IF NOT EXISTS archive_files (
 	path TEXT UNIQUE NOT NULL, -- path in the archive --
 	filename TEXT NOT NULL, -- original filename at the time of ingestion --
 	mime_type TEXT NOT NULL, -- file's Mime type --
-	size_bytes INTEGER NOT NULL, -- file size in bytes --
+	size_bytes INTEGER NOT NULL CHECK (
+		typeof(size_bytes) = 'integer' AND size_bytes >= 0
+	),
 	archival_time TEXT NOT NULL, -- time of ingestion --
-	sha256 TEXT NOT NULL, -- sha256 checksum of the file --
+	sha256 TEXT NOT NULL CHECK (
+		typeof(sha256) = 'text'
+		AND length(sha256) = 64
+		AND instr(sha256, char(0)) = 0
+		AND sha256 NOT GLOB '*[^0-9a-f]*'
+	),
 	state TEXT NOT NULL,
 	staging_path TEXT UNIQUE, -- path in the archive --
 	CHECK (
@@ -61,6 +68,8 @@ CREATE TABLE IF NOT EXISTS tagged_file_fields (
 CREATE INDEX IF NOT EXISTS idx_filename ON archive_files(filename);
 CREATE INDEX IF NOT EXISTS idx_filetype ON archive_files(mime_type);
 CREATE INDEX IF NOT EXISTS idx_filesize ON archive_files(size_bytes);
+CREATE INDEX IF NOT EXISTS idx_pending_archive_files ON archive_files(id)
+WHERE state = 'pending';
 CREATE INDEX IF NOT EXISTS idx_field_value ON tagged_file_fields(field_id, value);
 CREATE INDEX IF NOT EXISTS idx_tag_name ON file_tags(tag_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_file_sha256 ON archive_files(sha256);

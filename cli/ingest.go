@@ -8,8 +8,9 @@ import (
 func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
 		"Usage: catalogue --archive directory ingest " +
-			"[--metadata filename-or-stdin] [--symlink] file"
+			"[--pending policy] [--metadata filename-or-stdin] [--symlink] file"
 	flags := makeFlagSet("ingest", usage, runtime.stderr)
+	pending := addPendingFlag(flags)
 	symlink := flags.Bool("symlink", false,
 		"replace the original file with an absolute symlink to its archived location")
 	metadataFile := flags.String("metadata", "",
@@ -17,6 +18,12 @@ func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 
 	if exit, stop := parseSubFlags(flags, args, archivePath); stop {
 		return exit
+	}
+
+	policy, err := parsePendingPolicy(*pending)
+	if err != nil {
+		fmt.Fprintln(runtime.stderr, err)
+		return 2
 	}
 
 	if flags.NArg() != 1 {
@@ -32,7 +39,7 @@ func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	}
 	metadata := string(data)
 
-	result, err := runtime.commands.ingest(source, archivePath, metadata, *symlink)
+	result, err := runtime.commands.ingest(source, archivePath, metadata, *symlink, policy)
 	if result.Warning != nil {
 		fmt.Fprintln(runtime.stderr, "warning:", result.Warning)
 	}

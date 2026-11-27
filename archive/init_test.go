@@ -45,7 +45,7 @@ func TestInit(t *testing.T) {
 			kind: "index",
 			want: []string{
 				"idx_field_value", "idx_file_sha256", "idx_filename",
-				"idx_filesize", "idx_filetype", "idx_tag_name",
+				"idx_filesize", "idx_filetype", "idx_pending_archive_files", "idx_tag_name",
 			},
 		},
 	}

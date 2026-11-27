@@ -27,15 +27,17 @@ regular, automatic backups with an external utility.
   record with the paths and metadata needed for recovery. Make the published bytes
   and their directory entries durable before committing the ready state. Report
   successful archiving only after that commit is durable.
-- Commands that open an existing archive, including `search`, automatically attempt
-  recovery. Verify a pending record's published file before marking it ready. If
-  only a valid staged copy exists, finish publishing it. If both copies are absent,
-  discard the pending record. Recovery works across ingestion dates and without the
-  original. Handle abandoned staging files left by interruptions.
-- If recovery finds a file that fails verification, preserve the file and its record
-  and report the affected path. If recovery cannot restore consistency, block
-  archive writes and allow read-only access to ready records, with a warning on
-  stderr.
+- Run `recover` to resolve pending records. Verify the published copy before
+  marking its record ready. If only a valid staged copy exists, publish it. If
+  both copies are absent, discard the pending record. Recovery works across
+  ingestion dates and without the original.
+- If a copy fails verification, stop recovery, preserve the copies and the
+  pending record, and report the affected path.
+- `search` and `ingest` accept `--pending=ignore|warn|block`. When pending records
+  exist, `ignore` continues silently, `warn` continues with a warning on stderr,
+  and `block` exits nonzero before processing the query or staging the source.
+  The default is `warn`. If a pending record reserves the source checksum,
+  ingestion fails and directs the user to `recover` under every policy.
 
 ## Actions on the original
 
@@ -58,32 +60,35 @@ JSON result, describe the action failure on stderr, and exit nonzero.
 
 ## Search and verification
 
-- `search` accepts one read-only SQL query over the documented `files` interface,
-  which exposes ready records. Its paths are archive-relative, as in ingestion
-  results. Archive opening can write during automatic recovery.
+- `search` opens the archive read-only and accepts one SQL query over the
+  documented `files` interface, which exposes ready records with archive-relative
+  paths.
 - Emit one JSON object per result row, with SQL column names or aliases as keys.
   Require unique output column names. Zero matches produce empty stdout and a
   successful exit.
 - `verify` scans for unregistered files, missing files, and checksum mismatches.
-  Use it after restoring a backup or when external changes are suspected. Routine
-  commands recover pending ingestions without scanning the whole archive.
+  It reports abandoned staging files and removes them on explicit request after
+  checking for pending records and active ingestion. Use it after restoring a
+  backup or when external changes are suspected.
 
 ## Backup and restore
 
 The backup covers the entire archive directory, including SQLite and stored files.
 The user can use incremental backups from a consistent storage snapshot or pause
-archive writes for the duration of the backup. During that pause, stop commands
-that can write through automatic recovery, including `search`. The user supplies,
-configures, and schedules the backup utility.
+archive writes for the duration of the backup. During that pause, stop `ingest`,
+`recover`, and any requested `verify` cleanup. The user supplies, configures, and
+schedules the backup utility.
 
 ## Release acceptance
 
 - Document initialization, ingestion and its source actions, example SQL queries,
   and backup and restore procedures.
 - Exercise the built CLI in a temporary archive. Check initialization, ingestion,
-  duplicate reuse, source actions, search, verification, and invalid inputs. Check
-  exit statuses, stdout and stderr, metadata, stored bytes, and the original.
-- Test interruptions around publication and database commits. Confirm that recovery
-  preserves the archive guarantees and falls back to read-only access when needed.
+  duplicate reuse, source actions, search, recovery, verification, and invalid
+  inputs. Check exit statuses, stdout and stderr, metadata, stored bytes, and the
+  original.
+- Test interruptions around publication and database commits. Confirm that
+  `recover` preserves the archive guarantees and that both commands honor each
+  pending-record policy.
 - Trial a small real collection. Repeat ingestion to confirm reuse, find and open
   files from SQL results, then restore a backup and verify the restored archive.

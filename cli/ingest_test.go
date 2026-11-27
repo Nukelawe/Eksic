@@ -50,7 +50,7 @@ func TestRunIngestArguments(t *testing.T) {
 					return nil, nil
 				},
 				commands: subCommands{ingest: func(
-					source, archivePath, metadata string, symlink bool,
+					source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 				) (archive.IngestResult, error) {
 					t.Fatal("must not call ingestion")
 					return archive.IngestResult{Path: "stored/photo"}, nil
@@ -94,7 +94,7 @@ func TestRunIngestOptions(t *testing.T) {
 					return nil, nil
 				},
 				commands: subCommands{ingest: func(
-					source, archivePath, metadata string, symlink bool,
+					source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 				) (archive.IngestResult, error) {
 					calls++
 					if source != "photo.jpg" { t.Errorf("unexpected source %q", source) }
@@ -129,7 +129,7 @@ func TestRunIngestMetadataInput(t *testing.T) {
 				return []byte(contents), nil
 			},
 			commands: subCommands{ingest: func(
-				source, archivePath, metadata string, symlink bool,
+				source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 			) (archive.IngestResult, error) {
 				calls++
 				if metadata != contents {
@@ -160,7 +160,7 @@ func TestRunIngestMetadataInput(t *testing.T) {
 				return nil, nil
 			},
 			commands: subCommands{ingest: func(
-				source, archivePath, metadata string, symlink bool,
+				source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 			) (archive.IngestResult, error) {
 				calls++
 				if metadata != contents {
@@ -191,7 +191,7 @@ func TestRunIngestMetadataErrors(t *testing.T) {
 				return nil, errors.New("permission denied")
 			},
 			commands: subCommands{ingest: func(
-				source, archivePath, metadata string, symlink bool,
+				source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 			) (archive.IngestResult, error) {
 				t.Fatal("must not ingest after a metadata read failure")
 				return archive.IngestResult{Path: "stored/photo"}, nil
@@ -216,7 +216,7 @@ func TestRunIngestMetadataErrors(t *testing.T) {
 				return nil, nil
 			},
 			commands: subCommands{ingest: func(
-				source, archivePath, metadata string, symlink bool,
+				source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 			) (archive.IngestResult, error) {
 				t.Fatal("must not ingest invalid metadata")
 				return archive.IngestResult{Path: "stored/photo"}, nil
@@ -269,7 +269,7 @@ func TestRunIngestResults(t *testing.T) {
 				stdout: &stdout,
 				stderr: &stderr,
 				commands: subCommands{ingest: func(
-					source, archivePath, metadata string, symlink bool,
+					source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 				) (archive.IngestResult, error) {
 					calls++
 					return test.result, test.err
@@ -292,7 +292,7 @@ func TestRunIngestOutputFailure(t *testing.T) {
 		}),
 		stderr: &stderr,
 		commands: subCommands{ingest: func(
-			source, archivePath, metadata string, symlink bool,
+			source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 		) (archive.IngestResult, error) {
 			return archive.IngestResult{Path: "stored/photo"}, nil
 		}},
@@ -314,12 +314,12 @@ func TestRunIngestWarnsAfterSuccessfulArchive(t *testing.T) {
 		stdout: &stdout,
 		stderr: &stderr,
 		commands: subCommands{ingest: func(
-			source, archivePath, metadata string, symlink bool,
+			source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 		) (archive.IngestResult, error) {
 			return archive.IngestResult{
 				Path: "stored/photo",
 				Warning: errors.New(
-					`removing staged file: remove /store/.filing-photo: permission denied`,
+					`removing staged file: remove /store/.staging-photo: permission denied`,
 				),
 			}, nil
 		}},
@@ -331,7 +331,7 @@ func TestRunIngestWarnsAfterSuccessfulArchive(t *testing.T) {
 	if want := `{"path":"stored/photo","duplicate":false}` + "\n"; stdout.String() != want {
 		t.Errorf("stdout %q, expected %q", stdout.String(), want)
 	}
-	wantWarning := `warning: removing staged file: remove /store/.filing-photo:` +
+	wantWarning := `warning: removing staged file: remove /store/.staging-photo:` +
 		" permission denied\n"
 	if stderr.String() != wantWarning {
 		t.Errorf("stderr %q, expected %q", stderr.String(), wantWarning)

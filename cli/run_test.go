@@ -78,7 +78,7 @@ func TestCLI(t *testing.T) {
 				},
 				commands: subCommands{
 					ingest: func(
-						source, archivePath, metadata string, symlink bool,
+						source, archivePath, metadata string, symlink bool, _ archive.PendingPolicy,
 					) (archive.IngestResult, error) {
 						calls = append(calls, "ingest")
 						if source != "photo.jpg" || archivePath != "/store" ||
@@ -89,12 +89,14 @@ func TestCLI(t *testing.T) {
 						}
 						return archive.IngestResult{Path: "stored/photo"}, nil
 					},
-					search: func(query, archivePath string) (string, error) {
+					search: func(
+						query, archivePath string, _ archive.PendingPolicy,
+					) (string, error, error) {
 						calls = append(calls, "search")
 						if archivePath != "/store" {
 							t.Errorf("search args: %q", archivePath)
 						}
-						return "", nil
+						return "", nil, nil
 					},
 					init: func(archivePath string) error {
 						calls = append(calls, "init")
