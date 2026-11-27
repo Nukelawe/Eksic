@@ -101,25 +101,20 @@ func TestIngestNewFile(t *testing.T) {
 
 func TestIngestDuplicateFromEarlierDate(t *testing.T) {
 	const content = "example content\n"
-	root, tx := makeTestTransaction(t)
+	root := t.TempDir()
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
 	checksum := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
-	original := fileMetadata{
-		Filename:     "original.txt",
-		Path:         filepath.Join("2000", "01", "02", checksum),
-		ArchivalTime: time.Date(2000, time.January, 2, 0, 0, 0, 0, time.UTC),
-		MimeType:     "text/plain",
-		SizeBytes:    int64(len(content)),
-		Sha256:       checksum,
-	}
+	originalPath := filepath.Join("2000", "01", "02", checksum)
 	// Seed an older ingestion without depending on today's storage directory.
-	createArchivedFile(t, root, original.Path, content)
-	if err := saveMetadata(original, tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	archivedPath := filepath.Join(root, original.Path)
+	createArchivedFile(t, root, originalPath, content)
+	executeSQL(t, root, `
+		INSERT INTO archive_files (
+			path, filename, mime_type, size_bytes, archival_time, sha256, state
+		) VALUES (?, 'original.txt', 'text/plain', ?, '2000-01-02T00:00:00Z', ?, 'ready')
+	`, originalPath, len(content), checksum)
+	archivedPath := filepath.Join(root, originalPath)
 	// Keep the original file open so its identity survives any attempted replacement.
 	archived, err := os.Open(archivedPath)
 	if err != nil {
@@ -140,7 +135,7 @@ func TestIngestDuplicateFromEarlierDate(t *testing.T) {
 	}
 
 	t.Run("Reports reuse of the existing archived path", func(t *testing.T) {
-		want := IngestResult{Path: original.Path, Duplicate: true}
+		want := IngestResult{Path: originalPath, Duplicate: true}
 		if result != want { t.Errorf("result %+v, expected %+v", result, want) }
 	})
 
@@ -279,10 +274,42 @@ func TestIngestPreservesPublishedFileOnRecoveryFailure(t *testing.T) {
 			}
 			checkSameFile(t, publishedPath, info)
 			checkFileContents(t, publishedPath, test.publishedBytes)
-			checkArchiveTree(t, root, beforeFiles)
-			checkDatabaseSnapshot(t, root, beforeDatabase)
+			if test.failCommit {
+				checkArchiveTree(t, root, beforeFiles)
+				checkDatabaseSnapshot(t, root, beforeDatabase)
+			} else {
+				checkPendingIngest(t, root, original.Path, content)
+			}
 		})
 	}
+}
+
+func TestIngestPreservesPendingRecordWhenReadyUpdateFails(t *testing.T) {
+	const content = "example content\n"
+	root := t.TempDir()
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	executeSQL(t, root, `
+		CREATE TRIGGER fail_ready_update
+		BEFORE UPDATE OF state ON archive_files
+		WHEN NEW.state = 'ready'
+		BEGIN
+			SELECT RAISE(ABORT, 'ready update failed');
+		END;
+	`)
+	source := makeTestFile(t, content)
+	result, err := Ingest(source.Name(), root, "{}", false)
+	if err == nil || !strings.Contains(err.Error(), "marking archived file ready") {
+		t.Fatalf("unexpected ingest error: %v", err)
+	}
+	if result != (IngestResult{}) {
+		t.Errorf("expected zero result, got %+v", result)
+	}
+
+	path := checkPendingIngest(t, root, "", content)
+	checkFileContents(t, filepath.Join(root, path), content)
+	checkFileContents(t, source.Name(), content)
 }
 
 func TestIngestRejectsMetadataInsert(t *testing.T) {
@@ -306,7 +333,7 @@ func TestIngestRejectsMetadataInsert(t *testing.T) {
 	var sqliteErr sqlite3.Error
 	if !errors.As(err, &sqliteErr) ||
 		sqliteErr.ExtendedCode != sqlite3.ErrConstraintTrigger ||
-		!strings.Contains(err.Error(), "inserting file metadata") {
+		!strings.Contains(err.Error(), "inserting pending file metadata") {
 		t.Errorf("unexpected ingest error: %v", err)
 	}
 	if result != (IngestResult{}) {
@@ -352,6 +379,42 @@ func TestIngestRollsBackOnCommitFailure(t *testing.T) {
 	}
 	checkArchiveTree(t, root, beforeFiles)
 	checkDatabaseSnapshot(t, root, beforeDatabase)
+	checkFileContents(t, source.Name(), content)
+}
+
+func TestIngestPreservesPendingRecordWhenReadyCommitFails(t *testing.T) {
+	root := t.TempDir()
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	executeSQL(t, root, `
+		CREATE TABLE ready_commit_failure (
+			file_id INTEGER NOT NULL REFERENCES archive_files(id)
+				DEFERRABLE INITIALLY DEFERRED
+		);
+		CREATE TRIGGER fail_ready_commit
+		AFTER UPDATE OF state ON archive_files
+		WHEN OLD.state = 'pending' AND NEW.state = 'ready'
+		BEGIN
+			INSERT INTO ready_commit_failure (file_id) VALUES (-1);
+		END;
+	`)
+	const content = "example content\n"
+	source := makeTestFile(t, content)
+
+	result, err := Ingest(source.Name(), root, "{}", false)
+	var sqliteErr sqlite3.Error
+	if !errors.As(err, &sqliteErr) ||
+		sqliteErr.ExtendedCode != sqlite3.ErrConstraintForeignKey ||
+		!strings.Contains(err.Error(), "marking archived file ready") {
+		t.Fatalf("unexpected ingest error: %v", err)
+	}
+	if result != (IngestResult{}) {
+		t.Errorf("expected zero result, got %+v", result)
+	}
+
+	path := checkPendingIngest(t, root, "", content)
+	checkFileContents(t, filepath.Join(root, path), content)
 	checkFileContents(t, source.Name(), content)
 }
 
@@ -509,6 +572,39 @@ func checkSameFile(t *testing.T, path string, before os.FileInfo) {
 	if !os.SameFile(before, after) {
 		t.Errorf("filesystem entry at %q was replaced", path)
 	}
+}
+
+func checkPendingIngest(t *testing.T, root, wantPath, content string) string {
+	t.Helper()
+	db, err := openDatabase(getDBPath(root), dbOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var path, stagingPath string
+	err = db.QueryRow(`
+		SELECT path, staging_path FROM archive_files WHERE state = 'pending'
+	`).Scan(&path, &stagingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantPath != "" && path != wantPath {
+		t.Errorf("pending path %q, expected %q", path, wantPath)
+	}
+	if !filepath.IsLocal(stagingPath) {
+		t.Fatalf("expected archive-relative staging path, got %q", stagingPath)
+	}
+	checkFileContents(t, filepath.Join(root, stagingPath), content)
+
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM files").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Errorf("expected no ready rows, got %d", count)
+	}
+	return path
 }
 
 func checkFileContents(t *testing.T, path, want string) {

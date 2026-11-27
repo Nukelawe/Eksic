@@ -84,9 +84,14 @@ type dbOpts struct {
 // Foreign keys are enabled on every connection; opening is deferred until first use.
 // URI escaping keeps archive names containing '?' or '#' from becoming options.
 func openDatabase(path string, options dbOpts) (*sql.DB, error) {
+	if err := rejectArchiveSymlink(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	query := url.Values{}
 	query.Set("mode", "rw")
 	query.Set("_foreign_keys", "on")
+	// In DELETE journal mode, sync the database directory after removing the journal.
+	query.Set("_synchronous", "EXTRA")
 	if options.immediateTransactions {
 		query.Set("_txlock", "immediate")
 	}

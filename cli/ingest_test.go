@@ -307,3 +307,33 @@ func TestRunIngestOutputFailure(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (write writerFunc) Write(data []byte) (int, error) { return write(data) }
+
+func TestRunIngestWarnsAfterSuccessfulArchive(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	runtime := cliRuntime{
+		stdout: &stdout,
+		stderr: &stderr,
+		commands: subCommands{ingest: func(
+			source, archivePath, metadata string, symlink bool,
+		) (archive.IngestResult, error) {
+			return archive.IngestResult{
+				Path: "stored/photo",
+				Warning: errors.New(
+					`removing staged file: remove /store/.filing-photo: permission denied`,
+				),
+			}, nil
+		}},
+	}
+
+	if exit := runIngest([]string{"photo.jpg"}, "/store", runtime); exit != 0 {
+		t.Errorf("exit %d, expected 0", exit)
+	}
+	if want := `{"path":"stored/photo","duplicate":false}` + "\n"; stdout.String() != want {
+		t.Errorf("stdout %q, expected %q", stdout.String(), want)
+	}
+	wantWarning := `warning: removing staged file: remove /store/.filing-photo:` +
+		" permission denied\n"
+	if stderr.String() != wantWarning {
+		t.Errorf("stderr %q, expected %q", stderr.String(), wantWarning)
+	}
+}

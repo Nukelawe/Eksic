@@ -26,6 +26,17 @@ func openRegularFile(path string) (*os.File, os.FileInfo, error) {
 	return file, info, nil
 }
 
+func rejectArchiveSymlink(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("archive path %q must not be a symlink", path)
+	}
+	return nil
+}
+
 const fileChangedMessage = "%q changed while reading; retry the import"
 
 // checkUnchanged compares the current size and modification time with an earlier stat.

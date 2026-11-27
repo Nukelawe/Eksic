@@ -21,7 +21,7 @@ func makeTestTransaction(t *testing.T) (string, *sql.Tx) {
 	return root, tx
 }
 
-func executeSQL(t *testing.T, archivePath, query string) {
+func executeSQL(t *testing.T, archivePath, query string, args ...any) {
 	t.Helper()
 	db, err := openDatabase(getDBPath(archivePath), dbOpts{})
 	if err != nil {
@@ -33,7 +33,7 @@ func executeSQL(t *testing.T, archivePath, query string) {
 		t.Fatalf("starting SQL transaction in archive %q: %v", archivePath, err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(query); err != nil {
+	if _, err := tx.Exec(query, args...); err != nil {
 		t.Fatalf("executing SQL in archive %q: %v", archivePath, err)
 	}
 	if err := tx.Commit(); err != nil {

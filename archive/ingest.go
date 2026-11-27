@@ -30,10 +30,19 @@ type IngestResult struct {
 	Path      string `json:"path"`                // Relative to the archive root.
 	Duplicate bool   `json:"duplicate"`           // An existing archived file was reused.
 	Recovered bool   `json:"recovered,omitempty"` // A missing database record was restored.
+	Warning   error  `json:"-"`                   // Errors removing staging paths.
 }
 
+type ingestState int
+const (
+	ingestUncommitted ingestState = iota
+	ingestPending
+	ingestReady
+)
+
 // Ingest checks for duplicates, stages the file, and records its storage metadata.
-// Failures return a zero result.
+// A failed ingestion returns an error and no archive path.
+// Any staging cleanup failures are reported in the result's Warning field.
 // Classification metadata and symlink handling are not yet implemented.
 func Ingest(
 	sourcePath, archivePath, metadata string, symlink bool,
@@ -86,29 +95,30 @@ func Ingest(
 	}
 	directory := filepath.FromSlash(fileData.ArchivalTime.Format("2006/01/02"))
 	staged, createdDirs, err := stageFile(source, archivePath, directory)
-	committed := false
-	var createdPath string
+	state := ingestUncommitted
 	defer func() {
+		// Preserve the staged copy for recovery while the committed row is pending.
+		if state == ingestPending {
+			return
+		}
 		remove := func(path, operation string) {
 			if path == "" {
 				return
 			}
-			removeErr := os.Remove(path)
-			if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-				err = errors.Join(err, fmt.Errorf("%s: %w", operation, removeErr))
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result.Warning = errors.Join(result.Warning, fmt.Errorf("%s: %w", operation, err))
 			}
 		}
-		if !committed {
-			remove(createdPath, "removing published file")
-		}
 		remove(staged.Path, "removing staged file")
-		if !committed {
+		if state == ingestUncommitted {
 			for _, dir := range slices.Backward(createdDirs) {
 				remove(dir, "removing staging directory")
 			}
 		}
 	}()
-	if err != nil { return result, fmt.Errorf("staging file: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("staging file: %w", err)
+	}
 
 	// Validate independently obtained metadata before recording it.
 	if err = checkUnchanged(source, sourceInfo); err != nil { return result, err }
@@ -124,71 +134,123 @@ func Ingest(
 	fileData.MimeType, err = detectMIME(staged.Path)
 	if err != nil { return result, fmt.Errorf("detecting MIME type: %w", err) }
 
-	// Record metadata, publish the file, then commit.
-	if err = saveMetadata(fileData, tx); err != nil {
-		return result, fmt.Errorf("writing to database: %w", err)
+	stagingPath := filepath.Join(directory, filepath.Base(staged.Path))
+	if err := insertPendingFile(fileData, stagingPath, tx); err != nil {
+		return result, err
 	}
+	if err := tx.Commit(); err != nil {
+		return result, fmt.Errorf("committing transaction for pending file: %w", err)
+	}
+	state = ingestPending
+
 	publishedPath := filepath.Join(archivePath, fileData.Path)
 	created, err := publishFile(staged.Path, publishedPath)
 	if err != nil {
 		return result, fmt.Errorf("publishing file: %w", err)
 	}
-	if created {
-		createdPath = publishedPath
-	}
-	if err = tx.Commit(); err != nil {
-		return result, fmt.Errorf("committing transaction: %w", err)
+	if err := markFileReady(db, fileData.Path, stagingPath); err != nil {
+		return result, err
 	}
 
-	committed = true
+	state = ingestReady
 	return IngestResult{Path: fileData.Path, Duplicate: !created, Recovered: !created}, nil
 }
 
-// publishFile links the staged copy or reuses an existing file with identical bytes.
-func publishFile(stagedPath, publishedPath string) (created bool, err error) {
-	if err := os.Link(stagedPath, publishedPath); err == nil {
-		return true, nil
-	} else if !errors.Is(err, os.ErrExist) {
-		return false, err
+// publishFile makes the final path durable, linking the staged copy or reusing
+// an existing file with identical bytes.
+func publishFile(stagedPath, publishedPath string) (bool, error) {
+	linkErr := os.Link(stagedPath, publishedPath)
+	if errors.Is(linkErr, os.ErrExist) {
+		if err := verifyPublishedFile(stagedPath, publishedPath); err != nil {
+			return false, err
+		}
+	} else if linkErr != nil {
+		return false, linkErr
 	}
 
+	return linkErr == nil, errors.Join(
+		syncPath(publishedPath),
+		syncPath(filepath.Dir(publishedPath)),
+	)
+}
+
+func verifyPublishedFile(stagedPath, publishedPath string) error {
 	info, err := os.Lstat(publishedPath)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !info.Mode().IsRegular() {
-		return false, fmt.Errorf("%q must be a regular file", publishedPath)
+		return fmt.Errorf("%q must be a regular file", publishedPath)
 	}
 	published, _, err := openRegularFile(publishedPath)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer published.Close()
 	staged, _, err := openRegularFile(stagedPath)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer staged.Close()
 	equal, err := equalFiles(staged, published)
 	if err != nil {
-		return false, fmt.Errorf("comparing staged file with %q: %w", publishedPath, err)
+		return fmt.Errorf("comparing staged file with %q: %w", publishedPath, err)
 	}
 	if !equal {
-		return false, fmt.Errorf("existing file %q differs in content", publishedPath)
+		return fmt.Errorf("existing file %q differs in content", publishedPath)
 	}
-	return false, nil
+	return nil
 }
 
-// saveMetadata inserts file metadata using the caller's transaction.
-func saveMetadata(data fileMetadata, tx *sql.Tx) error {
-	_, err := tx.Exec(`
+func insertPendingFile(data fileMetadata, stagingPath string, tx *sql.Tx) error {
+	insert, err := tx.Exec(`
 		INSERT INTO archive_files (
-			path, filename, mime_type, size_bytes, archival_time, sha256, state
-		) VALUES (?, ?, ?, ?, ?, ?, 'ready')
+			path, filename, mime_type, size_bytes,
+			archival_time, sha256,
+			state, staging_path
+		) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
 	`, data.Path, data.Filename, data.MimeType, data.SizeBytes,
-		data.ArchivalTime.UTC().Format(time.RFC3339Nano), data.Sha256)
+		data.ArchivalTime.UTC().Format(time.RFC3339Nano), data.Sha256, stagingPath)
 	if err != nil {
-		return fmt.Errorf("inserting file metadata: %w", err)
+		return fmt.Errorf("inserting pending file metadata: %w", err)
+	}
+	inserted, err := insert.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("checking file metadata insert: %w", err)
+	}
+	if inserted != 1 {
+		return fmt.Errorf("file metadata for %q was not inserted", data.Path)
+	}
+	return nil
+}
+
+func markFileReady(db *sql.DB, path, stagingPath string) error {
+	update, err := db.Exec(`
+		UPDATE archive_files SET state = 'ready', staging_path = NULL
+		WHERE path = ? AND state = 'pending' AND staging_path = ?
+	`, path, stagingPath)
+	if err != nil {
+		return fmt.Errorf("marking archived file ready: %w", err)
+	}
+	updated, err := update.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("checking ready file update: %w", err)
+	}
+	if updated != 1 {
+		return fmt.Errorf("pending record for %q was not marked ready", path)
+	}
+
+	return nil
+}
+
+func syncPath(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("opening %q for sync: %w", path, err)
+	}
+	defer file.Close()
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("syncing %q: %w", path, err)
 	}
 	return nil
 }
@@ -220,36 +282,54 @@ type stagedFile struct {
 }
 
 // stageFile copies source into directory relative to an existing archive root.
-// It returns a synced, closed temporary file's path, byte count, and checksum
+// It returns a durable temporary file's path, byte count, and checksum.
 // Returns a list of directories created during staging, in creation order.
 // On failure the caller is responsible for cleaning up the created filesystem entries.
 func stageFile(source *os.File, archivePath, directory string,
 ) (stagedFile, []string, error) {
 	var data stagedFile
+	if !filepath.IsLocal(directory) {
+		return data, nil, errors.New("staging directory must be archive-relative")
+	}
 	var newDirs []string
-	stagingDir := filepath.Join(archivePath, directory)
-	directoryPath := archivePath
-	for _, part := range strings.Split(filepath.ToSlash(directory), "/") {
-		directoryPath = filepath.Join(directoryPath, part)
-		err := os.Mkdir(directoryPath, 0755)
+	stagingDir := filepath.Clean(archivePath)
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(directory)), "/") {
+		parent := stagingDir
+		stagingDir = filepath.Join(parent, part)
+		err := os.Mkdir(stagingDir, 0755)
 		if err == nil {
-			newDirs = append(newDirs, directoryPath)
+			newDirs = append(newDirs, stagingDir)
 		} else if !errors.Is(err, os.ErrExist) {
+			return data, newDirs, err
+		} else if err := rejectArchiveSymlink(stagingDir); err != nil {
+			return data, newDirs, err
+		}
+		// An interrupted ingestion may have left an existing entry unsynced.
+		if err := syncPath(parent); err != nil {
 			return data, newDirs, err
 		}
 	}
 
 	staged, err := os.CreateTemp(stagingDir, ".filing-*")
-	if err != nil { return data, newDirs, err }
+	if err != nil {
+		return data, newDirs, err
+	}
 	defer staged.Close()
 	data.Path = staged.Name()
 
 	data.Sha256, data.SizeBytes, err = copyAndHash(staged, source)
-	if err != nil { return data, newDirs, err }
+	if err != nil {
+		return data, newDirs, err
+	}
 	if err := staged.Sync(); err != nil {
 		return data, newDirs, fmt.Errorf("syncing staged file: %w", err)
 	}
-	if err := staged.Close(); err != nil { return data, newDirs, err }
+	if err := staged.Close(); err != nil {
+		return data, newDirs, err
+	}
+	if err := syncPath(stagingDir); err != nil {
+		return data, newDirs, err
+	}
 	return data, newDirs, nil
 }
 
@@ -324,6 +404,16 @@ func findDuplicate(
 	}
 
 	// Verify the actual archived bytes rather than relying on the recorded hash.
+	if !filepath.IsLocal(duplicate.Path) {
+		return nil, "", fmt.Errorf(
+			"archived path %q must be archive-relative", duplicate.Path,
+		)
+	}
+	for path := filepath.Clean(duplicate.Path); path != "."; path = filepath.Dir(path) {
+		if err := rejectArchiveSymlink(filepath.Join(archivePath, path)); err != nil {
+			return nil, "", fmt.Errorf("opening archived duplicate: %w", err)
+		}
+	}
 	archived, _, err := openRegularFile(filepath.Join(archivePath, duplicate.Path))
 	if err != nil {
 		return nil, "", fmt.Errorf("opening archived duplicate: %w", err)

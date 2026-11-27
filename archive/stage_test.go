@@ -141,6 +141,26 @@ func TestStageFileCreationFailure(t *testing.T) {
 	})
 }
 
+func TestStageFileRejectsSymlinkDirectory(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	source := makeTestFile(t, "content")
+	staged, createdDirs, err := stageFile(source, root, filepath.Join("alias", "date"))
+	if err == nil || !strings.Contains(err.Error(), "must not be a symlink") {
+		t.Fatalf("unexpected staging error: %v", err)
+	}
+	if staged.Path != "" || len(createdDirs) != 0 {
+		t.Errorf("staging created paths through a symlink: %q, %q", staged.Path, createdDirs)
+	}
+	checkArchiveEntries(t, target, nil)
+}
+
 func archiveTree(t *testing.T, root string) []string {
 	t.Helper()
 	var entries []string

@@ -33,6 +33,9 @@ func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	metadata := string(data)
 
 	result, err := runtime.commands.ingest(source, archivePath, metadata, *symlink)
+	if result.Warning != nil {
+		fmt.Fprintln(runtime.stderr, "warning:", result.Warning)
+	}
 	if err != nil {
 		fmt.Fprintln(runtime.stderr, "Ingesting file:", err)
 		return 1
