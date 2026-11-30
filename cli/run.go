@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"catalogue/archive"
+	"eksic/archive"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,9 +52,9 @@ func Run(args []string) int {
 
 func runCLI(args []string, runtime cliRuntime) int {
 	usage :=
-		"Usage: catalogue --archive directory command [options]\n" +
+		"Usage: eksic --archive directory command [options]\n" +
 			"Commands: ingest, search, init, recover"
-	flags := makeFlagSet("catalogue", usage, runtime.stderr)
+	flags := makeFlagSet("eksic", usage, runtime.stderr)
 	archivePath := flags.String("archive", "",
 		"archive directory path; must already exist")
 

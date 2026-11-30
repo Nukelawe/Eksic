@@ -3,7 +3,7 @@ package cli
 import "fmt"
 
 func runSearch(args []string, archivePath string, runtime cliRuntime) int {
-	usage := "Usage: catalogue --archive directory search [--pending policy] query"
+	usage := "Usage: eksic --archive directory search [--pending policy] query"
 	flags := makeFlagSet("search", usage, runtime.stderr)
 	pending := addPendingFlag(flags)
 

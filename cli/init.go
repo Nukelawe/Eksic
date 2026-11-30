@@ -4,7 +4,7 @@ import "fmt"
 
 func runInit(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
-		"Usage: catalogue --archive directory init"
+		"Usage: eksic --archive directory init"
 	flags := makeFlagSet("init", usage, runtime.stderr)
 
 	if exit, stop := parseSubFlags(flags, args, archivePath); stop {

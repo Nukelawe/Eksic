@@ -39,7 +39,7 @@ func initializeDatabase(archivePath, schema string) error {
 	}
 
 	// Build the database privately before publishing it at its final path.
-	temporary, err := os.CreateTemp(archivePath, ".catalogue-init-*")
+	temporary, err := os.CreateTemp(archivePath, ".eksic-init-*")
 	if err != nil {
 		return fmt.Errorf("creating temporary database: %w", err)
 	}

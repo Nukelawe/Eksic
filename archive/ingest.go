@@ -166,7 +166,7 @@ func IngestWithPendingPolicy(
 	}
 	if checksumPending {
 		return result, errors.New(
-			"source checksum is reserved by a pending record; run catalogue recover",
+			"source checksum is reserved by a pending record; run eksic recover",
 		)
 	}
 	if err := insertPendingFile(fileData, stagingPath, tx); err != nil {

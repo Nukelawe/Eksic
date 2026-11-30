@@ -1,7 +1,7 @@
 package main
 
 import (
-	"catalogue/cli"
+	"eksic/cli"
 	"os"
 )
 

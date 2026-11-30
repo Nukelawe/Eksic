@@ -15,7 +15,7 @@ const (
 	PendingBlock  PendingPolicy = "block"
 )
 
-var errPendingFiles = errors.New("archive has pending records; run catalogue recover")
+var errPendingFiles = errors.New("archive has pending records; run eksic recover")
 
 type pendingQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row

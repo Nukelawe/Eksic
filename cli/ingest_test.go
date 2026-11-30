@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"catalogue/archive"
+	"eksic/archive"
 	"errors"
 	"strings"
 	"testing"

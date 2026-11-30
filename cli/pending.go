@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"catalogue/archive"
+	"eksic/archive"
 	"errors"
 	"flag"
 )

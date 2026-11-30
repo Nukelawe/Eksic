@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"catalogue/archive"
+	"eksic/archive"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +22,7 @@ func TestCLI(t *testing.T) {
 		{
 			name:   "Reject a missing subcommand",
 			exit:   2,
-			stderr: "Usage: catalogue",
+			stderr: "Usage: eksic",
 		}, {
 			name:   "Reject an unknown subcommand",
 			args:   []string{"unknown"},

@@ -1,4 +1,4 @@
-module catalogue
+module eksic
 
 go 1.24.0
 

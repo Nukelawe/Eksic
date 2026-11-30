@@ -7,7 +7,7 @@ import (
 
 func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 	usage :=
-		"Usage: catalogue --archive directory ingest " +
+		"Usage: eksic --archive directory ingest " +
 			"[--pending policy] [--metadata filename-or-stdin] [--symlink] file"
 	flags := makeFlagSet("ingest", usage, runtime.stderr)
 	pending := addPendingFlag(flags)

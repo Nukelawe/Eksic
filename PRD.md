@@ -1,6 +1,6 @@
-# Catalogue 1.0 product requirements
+# Eksic 1.0 product requirements
 
-Catalogue is a command-line tool for archiving files, deduplicating their contents,
+Eksic is a command-line tool for archiving files, deduplicating their contents,
 and finding them through SQL. After successful ingestion, the user can delete the
 original and rely on the archive as the sole working copy. The user configures
 regular, automatic backups with an external utility.
