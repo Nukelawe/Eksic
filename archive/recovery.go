@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,17 +159,8 @@ func verifyPendingCopy(root, relative string, record pendingFile) (bool, error) 
 			return false, fmt.Errorf("%q must be a regular file", path)
 		}
 	}
-	file, _, err := openRegularFile(path)
-	if err != nil {
-		return false, fmt.Errorf("opening %q: %w", path, err)
-	}
-	defer file.Close()
-	checksum, size, err := copyAndHash(io.Discard, file)
-	if err != nil {
-		return false, fmt.Errorf("verifying %q: %w", path, err)
-	}
-	if checksum != record.checksum || size != record.size {
-		return false, fmt.Errorf("size or SHA-256 mismatch for %q", path)
+	if err := verifyFileContent(path, record.checksum, record.size); err != nil {
+		return false, err
 	}
 	return true, nil
 }

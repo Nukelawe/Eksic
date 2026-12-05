@@ -37,7 +37,7 @@ func rejectArchiveSymlink(path string) error {
 	return nil
 }
 
-const fileChangedMessage = "%q changed while reading; retry the import"
+const fileChangedMessage = "%q changed while reading"
 
 // checkUnchanged compares the current size and modification time with an earlier stat.
 // It detects common changes, but does not provide a filesystem snapshot.
@@ -73,6 +73,24 @@ func copyAndHash(
 		return "", size, fmt.Errorf(fileChangedMessage, source.Name())
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), size, nil
+}
+
+// verifyFileContent reads a regular file back and checks its SHA-256 and size.
+func verifyFileContent(path, expectedChecksum string, expectedSize int64) error {
+	file, _, err := openRegularFile(path)
+	if err != nil {
+		return fmt.Errorf("opening %q: %w", path, err)
+	}
+	defer file.Close()
+
+	checksum, size, err := copyAndHash(io.Discard, file)
+	if err != nil {
+		return fmt.Errorf("verifying %q: %w", path, err)
+	}
+	if checksum != expectedChecksum || size != expectedSize {
+		return fmt.Errorf("size or SHA-256 mismatch for %q", path)
+	}
+	return nil
 }
 
 // equalFiles rewinds and compares two open regular files without closing them.

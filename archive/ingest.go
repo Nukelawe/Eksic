@@ -151,6 +151,9 @@ func IngestWithPendingPolicy(
 	if sourceHash != "" && staged.Sha256 != sourceHash {
 		return result, errors.New("source changed between duplicate checking and staging")
 	}
+	if err := verifyFileContent(staged.Path, staged.Sha256, staged.SizeBytes); err != nil {
+		return result, fmt.Errorf("verifying staged file: %w", err)
+	}
 	fileData.SizeBytes = staged.SizeBytes
 	fileData.Sha256 = staged.Sha256
 	fileData.Path = filepath.Join(directory, staged.Sha256)
