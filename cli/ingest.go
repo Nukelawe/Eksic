@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"eksic/archive"
 	"encoding/json"
 	"fmt"
 )
@@ -10,7 +11,8 @@ func runIngest(args []string, archivePath string, runtime cliRuntime) int {
 		"Usage: eksic --archive directory ingest " +
 			"[--pending policy] [--metadata filename-or-stdin] [--symlink] file"
 	flags := makeFlagSet("ingest", usage, runtime.stderr)
-	pending := addPendingFlag(flags)
+	pending := flags.String("pending", string(archive.DefaultIngestPendingPolicy),
+		"pending record policy: ignore, warn, or block")
 	symlink := flags.Bool("symlink", false,
 		"replace the original file with an absolute symlink to its archived location")
 	metadataFile := flags.String("metadata", "",

@@ -1,11 +1,15 @@
 package cli
 
-import "fmt"
+import (
+	"eksic/archive"
+	"fmt"
+)
 
 func runSearch(args []string, archivePath string, runtime cliRuntime) int {
 	usage := "Usage: eksic --archive directory search [--pending policy] query"
 	flags := makeFlagSet("search", usage, runtime.stderr)
-	pending := addPendingFlag(flags)
+	pending := flags.String("pending", string(archive.DefaultSearchPendingPolicy),
+		"pending record policy: ignore, warn, or block")
 
 	if exit, stop := parseSubFlags(flags, args, archivePath); stop {
 		return exit

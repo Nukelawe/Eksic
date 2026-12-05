@@ -40,6 +40,8 @@ const (
 	ingestReady
 )
 
+const DefaultIngestPendingPolicy = PendingWarn
+
 // Ingest checks for duplicates, stages the file, and records its storage metadata.
 // A failed ingestion returns an error and no archive path.
 // Pending records and staging cleanup failures are reported in Warning.
@@ -47,7 +49,8 @@ const (
 func Ingest(
 	sourcePath, archivePath, metadata string, symlink bool,
 ) (IngestResult, error) {
-	return IngestWithPendingPolicy(sourcePath, archivePath, metadata, symlink, PendingWarn)
+	return IngestWithPendingPolicy(sourcePath, archivePath, metadata, symlink,
+	DefaultIngestPendingPolicy)
 }
 
 // IngestWithPendingPolicy archives a file using the requested pending-record policy.

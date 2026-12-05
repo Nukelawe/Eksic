@@ -10,9 +10,9 @@ import (
 type PendingPolicy string
 
 const (
-	PendingWarn   PendingPolicy = "warn"
-	PendingIgnore PendingPolicy = "ignore"
-	PendingBlock  PendingPolicy = "block"
+	PendingWarn   PendingPolicy = "warn" // command succeeds with a warning
+	PendingIgnore PendingPolicy = "ignore" // command succeeds with no error
+	PendingBlock  PendingPolicy = "block" // command fails with an error
 )
 
 var errPendingFiles = errors.New("archive has pending records; run eksic recover")

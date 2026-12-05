@@ -3,13 +3,7 @@ package cli
 import (
 	"eksic/archive"
 	"errors"
-	"flag"
 )
-
-func addPendingFlag(flags *flag.FlagSet) *string {
-	return flags.String("pending", string(archive.PendingWarn),
-		"pending record policy: ignore, warn, or block")
-}
 
 func parsePendingPolicy(value string) (archive.PendingPolicy, error) {
 	policy := archive.PendingPolicy(value)

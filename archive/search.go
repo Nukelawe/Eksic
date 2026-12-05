@@ -2,8 +2,10 @@ package archive
 
 import "fmt"
 
+const DefaultSearchPendingPolicy = PendingWarn
+
 func Search(query, archivePath string) (string, error) {
-	output, _, err := SearchWithPendingPolicy(query, archivePath, PendingWarn)
+	output, _, err := SearchWithPendingPolicy(query, archivePath, DefaultSearchPendingPolicy)
 	return output, err
 }
 
